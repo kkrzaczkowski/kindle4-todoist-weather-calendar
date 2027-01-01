@@ -36,6 +36,18 @@ internal static class PolishDateFormatter
         return $"{weekday}, {localNow.Day} {month} {localNow.Year}";
     }
 
+    public static string FormatWeekday(DateTimeOffset localNow)
+    {
+        var weekday = Weekdays[(int)localNow.DayOfWeek];
+        return char.ToUpperInvariant(weekday[0]) + weekday[1..];
+    }
+
+    public static string FormatDayMonthYear(DateTimeOffset localNow)
+        => $"{localNow.Day} {MonthsGenitive[localNow.Month - 1]} {localNow.Year}";
+
+    public static string FormatCalendarHeader(DateOnly date)
+        => $"{date.Year:D4}.{date.Month:D2}.{date.Day:D2}";
+
     public static string FormatShortDate(DateOnly date)
         => $"{date.Day} {MonthsGenitive[date.Month - 1]}";
 

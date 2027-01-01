@@ -35,4 +35,25 @@ internal static class WeatherCodes
         99 => "Burza z silnym gradem",
         _ => "Warunki nieznane"
     };
+
+    public static WeatherIconKind ToIcon(int code) => code switch
+    {
+        0 or 1 => WeatherIconKind.Sun,
+        2 => WeatherIconKind.PartlyCloudy,
+        3 or 45 or 48 => WeatherIconKind.Cloud,
+        51 or 53 or 55 or 56 or 57 or 61 or 63 or 65 or 66 or 67 or 80 or 81 or 82 => WeatherIconKind.Rain,
+        71 or 73 or 75 or 77 or 85 or 86 => WeatherIconKind.Snow,
+        95 or 96 or 97 or 99 => WeatherIconKind.Storm,
+        _ => WeatherIconKind.Cloud
+    };
+}
+
+internal enum WeatherIconKind
+{
+    Sun,
+    PartlyCloudy,
+    Cloud,
+    Rain,
+    Snow,
+    Storm
 }

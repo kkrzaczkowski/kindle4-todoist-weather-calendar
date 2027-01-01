@@ -6,11 +6,11 @@ REST API that renders a 600×800 grayscale PNG for a Kindle 4. The Kindle fetche
 
 The dashboard is in Polish and shows:
 
-- current date (`piątek, 1 stycznia 2027`)
+- today and tomorrow weather for Racibórz, including condition, high/low, and precipitation probability
+- weekday, date, sunrise, and sunset
 - battery from the `batt` query parameter
-- current weather and tomorrow's weather for Warsaw
-- next upcoming Google Calendar events
-- Todoist tasks due today or overdue
+- next upcoming Google Calendar events grouped by date
+- Todoist tasks grouped as overdue, today, and upcoming
 
 Example Kindle request:
 
@@ -52,7 +52,7 @@ Provide the key in one of these ways:
 
 1. Open Todoist **Settings → Integrations → Developer**.
 2. Copy the API token into `TODOIST_API_TOKEN`.
-3. The dashboard loads incomplete tasks from all projects that are overdue or due today in `Europe/Warsaw`.
+3. The dashboard loads incomplete tasks from all projects that are overdue, due today, or due in the next 14 days in `Europe/Warsaw`.
 
 ## Configuration
 
@@ -60,10 +60,10 @@ Provide the key in one of these ways:
 | --- | --- | --- |
 | `DASHBOARD_PORT` | `8080` | Listen port on `0.0.0.0` |
 | `ASPNETCORE_URLS` | unset | Optional Kestrel bind URLs; overrides `DASHBOARD_PORT` when set |
-| `DASHBOARD_TIMEZONE` | `Europe/Warsaw` | Date, weather day boundary, Todoist today/overdue |
-| `WEATHER_LATITUDE` | `52.2297` | Open-Meteo latitude |
-| `WEATHER_LONGITUDE` | `21.0122` | Open-Meteo longitude |
-| `WEATHER_LOCATION_NAME` | `Warszawa` | Label on the image |
+| `DASHBOARD_TIMEZONE` | `Europe/Warsaw` | Date, weather day boundary, Todoist grouping |
+| `WEATHER_LATITUDE` | `50.0919` | Open-Meteo latitude |
+| `WEATHER_LONGITUDE` | `18.2193` | Open-Meteo longitude |
+| `WEATHER_LOCATION_NAME` | `Racibórz` | Label on the image |
 | `GOOGLE_CALENDAR_CREDENTIALS_JSON` | unset | Service account JSON |
 | `GOOGLE_CALENDAR_CREDENTIALS_FILE` | unset | Path to the JSON file |
 | `GOOGLE_CALENDAR_IDS` | empty | Comma-separated calendar IDs |

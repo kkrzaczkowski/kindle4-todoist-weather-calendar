@@ -42,6 +42,43 @@ public class CalendarEventSelectorTests
         Assert.Equal("e6", selected[^1].Title);
     }
 
+    [Fact]
+    public void GroupByDate_GroupsUpcomingEventsUnderCalendarDates()
+    {
+        var events = new[]
+        {
+            new CalendarEventItem
+            {
+                Title = "rano",
+                AllDay = false,
+                Start = new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.FromHours(1)),
+                End = new DateTimeOffset(2027, 1, 1, 11, 0, 0, TimeSpan.FromHours(1))
+            },
+            new CalendarEventItem
+            {
+                Title = "wieczór",
+                AllDay = false,
+                Start = new DateTimeOffset(2027, 1, 1, 18, 0, 0, TimeSpan.FromHours(1)),
+                End = new DateTimeOffset(2027, 1, 1, 19, 0, 0, TimeSpan.FromHours(1))
+            },
+            new CalendarEventItem
+            {
+                Title = "jutro",
+                AllDay = true,
+                Start = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.FromHours(1)),
+                End = new DateTimeOffset(2027, 1, 3, 0, 0, 0, TimeSpan.FromHours(1))
+            }
+        };
+
+        var groups = CalendarEventSelector.GroupByDate(events, Warsaw);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(new DateOnly(2027, 1, 1), groups[0].Date);
+        Assert.Equal(["rano", "wieczór"], groups[0].Events.Select(e => e.Title).ToArray());
+        Assert.Equal(new DateOnly(2027, 1, 2), groups[1].Date);
+        Assert.Equal("2027.01.01", PolishDateFormatter.FormatCalendarHeader(groups[0].Date));
+    }
+
     private static GoogleEvent Event(string title, string start, string end, string status = "confirmed")
         => new()
         {

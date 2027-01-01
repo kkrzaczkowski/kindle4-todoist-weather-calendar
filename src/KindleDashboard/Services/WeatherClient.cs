@@ -24,8 +24,7 @@ internal sealed class WeatherClient
         var tz = Uri.EscapeDataString(_settings.TimeZoneId);
         var url =
             $"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}" +
-            "&current=temperature_2m,weather_code" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset" +
             $"&timezone={tz}&forecast_days=2";
 
         using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
@@ -34,7 +33,15 @@ internal sealed class WeatherClient
         var forecast = await JsonSerializer.DeserializeAsync(stream, SnakeCaseJsonContext.Default.OpenMeteoForecast, cancellationToken)
             .ConfigureAwait(false);
 
-        if (forecast?.Current is null || forecast.Daily?.Temperature2mMax is null || forecast.Daily.Temperature2mMin is null
+        return WeatherForecastMapper.Map(forecast, _settings.WeatherLocationName);
+    }
+}
+
+internal static class WeatherForecastMapper
+{
+    public static WeatherSection Map(OpenMeteoForecast? forecast, string locationName)
+    {
+        if (forecast?.Daily?.Temperature2mMax is null || forecast.Daily.Temperature2mMin is null
             || forecast.Daily.WeatherCode is null || forecast.Daily.Temperature2mMax.Count < 2
             || forecast.Daily.Temperature2mMin.Count < 2 || forecast.Daily.WeatherCode.Count < 2)
         {
@@ -44,14 +51,52 @@ internal sealed class WeatherClient
         return new WeatherSection
         {
             Success = true,
-            LocationName = _settings.WeatherLocationName,
-            CurrentTemperatureC = forecast.Current.Temperature2m,
-            CurrentCondition = WeatherCodes.ToPolishLabel(forecast.Current.WeatherCode),
-            TodayHighC = forecast.Daily.Temperature2mMax[0],
-            TodayLowC = forecast.Daily.Temperature2mMin[0],
-            TomorrowCondition = WeatherCodes.ToPolishLabel(forecast.Daily.WeatherCode[1]),
-            TomorrowHighC = forecast.Daily.Temperature2mMax[1],
-            TomorrowLowC = forecast.Daily.Temperature2mMin[1]
+            LocationName = locationName,
+            Today = MapDay(forecast.Daily, 0),
+            Tomorrow = MapDay(forecast.Daily, 1),
+            Sunrise = FormatSunTime(forecast.Daily.Sunrise, 0),
+            Sunset = FormatSunTime(forecast.Daily.Sunset, 0)
         };
+    }
+
+    private static WeatherDay MapDay(OpenMeteoDaily daily, int index)
+    {
+        int? precip = null;
+        if (daily.PrecipitationProbabilityMax is { Count: > 0 } values && index < values.Count)
+        {
+            precip = values[index];
+        }
+
+        var code = daily.WeatherCode![index];
+        return new WeatherDay
+        {
+            WeatherCode = code,
+            Condition = WeatherCodes.ToPolishLabel(code),
+            HighC = daily.Temperature2mMax![index],
+            LowC = daily.Temperature2mMin![index],
+            PrecipitationProbability = precip
+        };
+    }
+
+    internal static string? FormatSunTime(IReadOnlyList<string>? values, int index)
+    {
+        if (values is null || index >= values.Count || string.IsNullOrWhiteSpace(values[index]))
+        {
+            return null;
+        }
+
+        var raw = values[index].Trim();
+        if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        var tIndex = raw.IndexOf('T');
+        if (tIndex >= 0 && raw.Length >= tIndex + 6)
+        {
+            return raw.Substring(tIndex + 1, 5);
+        }
+
+        return null;
     }
 }

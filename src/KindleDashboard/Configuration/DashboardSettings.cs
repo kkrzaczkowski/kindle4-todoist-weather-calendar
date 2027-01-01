@@ -4,17 +4,21 @@ namespace KindleDashboard.Configuration;
 
 internal sealed class DashboardSettings
 {
+    public const double DefaultLatitude = 50.0919;
+    public const double DefaultLongitude = 18.2193;
+    public const string DefaultLocationName = "Racibórz";
+
     public int Port { get; init; } = 8080;
     public string TimeZoneId { get; init; } = "Europe/Warsaw";
-    public double WeatherLatitude { get; init; } = 52.2297;
-    public double WeatherLongitude { get; init; } = 21.0122;
-    public string WeatherLocationName { get; init; } = "Warszawa";
+    public double WeatherLatitude { get; init; } = DefaultLatitude;
+    public double WeatherLongitude { get; init; } = DefaultLongitude;
+    public string WeatherLocationName { get; init; } = DefaultLocationName;
     public string? GoogleCredentialsJson { get; init; }
     public IReadOnlyList<string> GoogleCalendarIds { get; init; } = [];
     public int GoogleCalendarMaxEvents { get; init; } = 6;
     public string? TodoistApiToken { get; init; }
     public int CacheMinutes { get; init; } = 10;
-    public int VisibleTaskLimit { get; init; } = 8;
+    public int VisibleTaskLimit { get; init; } = 6;
 
     public TimeZoneInfo ResolveTimeZone()
     {
@@ -50,9 +54,9 @@ internal sealed class DashboardSettings
         {
             Port = ParseInt(Environment.GetEnvironmentVariable("DASHBOARD_PORT"), 8080, min: 1, max: 65535),
             TimeZoneId = FirstNonEmpty(Environment.GetEnvironmentVariable("DASHBOARD_TIMEZONE")) ?? "Europe/Warsaw",
-            WeatherLatitude = ParseDouble(Environment.GetEnvironmentVariable("WEATHER_LATITUDE"), 52.2297),
-            WeatherLongitude = ParseDouble(Environment.GetEnvironmentVariable("WEATHER_LONGITUDE"), 21.0122),
-            WeatherLocationName = FirstNonEmpty(Environment.GetEnvironmentVariable("WEATHER_LOCATION_NAME")) ?? "Warszawa",
+            WeatherLatitude = ParseDouble(Environment.GetEnvironmentVariable("WEATHER_LATITUDE"), DefaultLatitude),
+            WeatherLongitude = ParseDouble(Environment.GetEnvironmentVariable("WEATHER_LONGITUDE"), DefaultLongitude),
+            WeatherLocationName = FirstNonEmpty(Environment.GetEnvironmentVariable("WEATHER_LOCATION_NAME")) ?? DefaultLocationName,
             GoogleCredentialsJson = credentialsJson,
             GoogleCalendarIds = calendarIds,
             GoogleCalendarMaxEvents = ParseInt(Environment.GetEnvironmentVariable("GOOGLE_CALENDAR_MAX_EVENTS"), 6, min: 1, max: 20),

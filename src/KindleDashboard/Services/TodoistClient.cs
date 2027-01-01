@@ -17,26 +17,32 @@ internal sealed class TodoistClient
         _settings = settings;
     }
 
-    public async Task<IReadOnlyList<TodoistApiTask>> FetchTodayAndOverdueAsync(CancellationToken cancellationToken)
+    public async Task<TodoistFetchResult> FetchDashboardTasksAsync(CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_settings.TodoistApiToken))
         {
             throw new InvalidOperationException("missing-token");
         }
 
+        var tasks = await FetchFilteredTasksAsync("overdue | today | 14 days", cancellationToken).ConfigureAwait(false);
+        var projects = await FetchProjectsAsync(cancellationToken).ConfigureAwait(false);
+        return new TodoistFetchResult(tasks, projects);
+    }
+
+    private async Task<IReadOnlyList<TodoistApiTask>> FetchFilteredTasksAsync(string query, CancellationToken cancellationToken)
+    {
         var tasks = new List<TodoistApiTask>();
         string? cursor = null;
 
         do
         {
-            var url = "https://api.todoist.com/api/v1/tasks/filter?query=" + Uri.EscapeDataString("today | overdue") + "&limit=200";
+            var url = "https://api.todoist.com/api/v1/tasks/filter?query=" + Uri.EscapeDataString(query) + "&limit=200";
             if (!string.IsNullOrWhiteSpace(cursor))
             {
                 url += "&cursor=" + Uri.EscapeDataString(cursor);
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.TodoistApiToken);
+            using var request = CreateRequest(url);
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -54,4 +60,57 @@ internal sealed class TodoistClient
 
         return tasks;
     }
+
+    private async Task<IReadOnlyDictionary<string, string>> FetchProjectsAsync(CancellationToken cancellationToken)
+    {
+        var projects = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? cursor = null;
+
+        do
+        {
+            var url = "https://api.todoist.com/api/v1/projects?limit=200";
+            if (!string.IsNullOrWhiteSpace(cursor))
+            {
+                url += "&cursor=" + Uri.EscapeDataString(cursor);
+            }
+
+            using var request = CreateRequest(url);
+            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return projects;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var page = await JsonSerializer.DeserializeAsync(stream, SnakeCaseJsonContext.Default.TodoistProjectsResponse, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (page?.Results is { Count: > 0 })
+            {
+                foreach (var project in page.Results)
+                {
+                    if (!string.IsNullOrWhiteSpace(project.Id) && !string.IsNullOrWhiteSpace(project.Name))
+                    {
+                        projects[project.Id] = project.Name.Trim();
+                    }
+                }
+            }
+
+            cursor = page?.NextCursor;
+        }
+        while (!string.IsNullOrWhiteSpace(cursor) && projects.Count < 1000);
+
+        return projects;
+    }
+
+    private HttpRequestMessage CreateRequest(string url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.TodoistApiToken);
+        return request;
+    }
 }
+
+internal sealed record TodoistFetchResult(
+    IReadOnlyList<TodoistApiTask> Tasks,
+    IReadOnlyDictionary<string, string> ProjectNames);

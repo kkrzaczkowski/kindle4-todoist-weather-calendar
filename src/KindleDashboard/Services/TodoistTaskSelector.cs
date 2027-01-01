@@ -5,13 +5,16 @@ namespace KindleDashboard.Services;
 
 internal static class TodoistTaskSelector
 {
-    public static IReadOnlyList<TodoistTaskItem> SelectTodayAndOverdue(
+    public static TodoistGroups GroupByDue(
         IEnumerable<TodoistApiTask> tasks,
         DateTimeOffset localNow,
-        TimeZoneInfo timeZone)
+        TimeZoneInfo timeZone,
+        IReadOnlyDictionary<string, string>? projectNames = null)
     {
         var today = DateOnly.FromDateTime(localNow.DateTime);
-        var selected = new List<TodoistTaskItem>();
+        var past = new List<TodoistTaskItem>();
+        var dueToday = new List<TodoistTaskItem>();
+        var future = new List<TodoistTaskItem>();
 
         foreach (var task in tasks)
         {
@@ -25,30 +28,39 @@ internal static class TodoistTaskSelector
                 continue;
             }
 
-            var overdue = dueDate < today || (dueDate == today && dueTime is TimeOnly time && time < TimeOnly.FromDateTime(localNow.DateTime));
-            var dueToday = dueDate == today;
-            if (!overdue && !dueToday)
+            string? projectName = null;
+            if (!string.IsNullOrWhiteSpace(task.ProjectId)
+                && projectNames is not null
+                && projectNames.TryGetValue(task.ProjectId, out var mapped))
             {
-                continue;
+                projectName = mapped;
             }
 
-            selected.Add(new TodoistTaskItem
+            var item = new TodoistTaskItem
             {
                 Content = task.Content.Trim(),
                 DueDate = dueDate,
                 DueTime = dueTime,
                 Priority = task.Priority,
-                Overdue = overdue
-            });
+                Overdue = dueDate < today,
+                ProjectName = projectName
+            };
+
+            if (dueDate < today)
+            {
+                past.Add(item);
+            }
+            else if (dueDate == today)
+            {
+                dueToday.Add(item);
+            }
+            else
+            {
+                future.Add(item);
+            }
         }
 
-        return selected
-            .OrderByDescending(t => t.Overdue)
-            .ThenBy(t => t.DueDate)
-            .ThenBy(t => t.DueTime ?? TimeOnly.MaxValue)
-            .ThenByDescending(t => t.Priority)
-            .ThenBy(t => t.Content, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        return new TodoistGroups(Sort(past), Sort(dueToday), Sort(future));
     }
 
     public static (IReadOnlyList<TodoistTaskItem> Visible, int Remaining) Cap(IReadOnlyList<TodoistTaskItem> tasks, int limit)
@@ -99,6 +111,14 @@ internal static class TodoistTaskSelector
         return false;
     }
 
+    private static IReadOnlyList<TodoistTaskItem> Sort(List<TodoistTaskItem> tasks)
+        => tasks
+            .OrderBy(t => t.DueDate)
+            .ThenBy(t => t.DueTime ?? TimeOnly.MaxValue)
+            .ThenByDescending(t => t.Priority)
+            .ThenBy(t => t.Content, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
     private static bool TryParseDateTime(string raw, TimeZoneInfo timeZone, out DateTimeOffset local)
     {
         local = default;
@@ -118,3 +138,8 @@ internal static class TodoistTaskSelector
         return false;
     }
 }
+
+internal sealed record TodoistGroups(
+    IReadOnlyList<TodoistTaskItem> Past,
+    IReadOnlyList<TodoistTaskItem> Today,
+    IReadOnlyList<TodoistTaskItem> Future);

@@ -106,14 +106,20 @@ internal sealed class DashboardService
 
         try
         {
-            var raw = await _todoist.FetchTodayAndOverdueAsync(cancellationToken).ConfigureAwait(false);
-            var selected = TodoistTaskSelector.SelectTodayAndOverdue(raw, localNow, timeZone);
-            var (visible, remaining) = TodoistTaskSelector.Cap(selected, _settings.VisibleTaskLimit);
+            var fetched = await _todoist.FetchDashboardTasksAsync(cancellationToken).ConfigureAwait(false);
+            var grouped = TodoistTaskSelector.GroupByDue(fetched.Tasks, localNow, timeZone, fetched.ProjectNames);
+            var (past, pastRemaining) = TodoistTaskSelector.Cap(grouped.Past, _settings.VisibleTaskLimit);
+            var (today, todayRemaining) = TodoistTaskSelector.Cap(grouped.Today, _settings.VisibleTaskLimit);
+            var (future, futureRemaining) = TodoistTaskSelector.Cap(grouped.Future, _settings.VisibleTaskLimit);
             return new TodoistSection
             {
                 Success = true,
-                VisibleTasks = visible,
-                RemainingCount = remaining
+                Past = past,
+                Today = today,
+                Future = future,
+                PastRemaining = pastRemaining,
+                TodayRemaining = todayRemaining,
+                FutureRemaining = futureRemaining
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

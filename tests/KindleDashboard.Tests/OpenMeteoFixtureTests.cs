@@ -1,4 +1,5 @@
 using System.Text.Json;
+using KindleDashboard.Configuration;
 using KindleDashboard.Json;
 using KindleDashboard.Models;
 using KindleDashboard.Services;
@@ -8,33 +9,42 @@ namespace KindleDashboard.Tests;
 public class OpenMeteoFixtureTests
 {
     [Fact]
-    public void Deserialize_OpenMeteoFixture_MapsCurrentAndTomorrow()
+    public void Deserialize_OpenMeteoFixture_MapsPrecipitationAndSunTimes()
     {
         const string json =
             """
             {
-              "current": { "temperature_2m": 1.4, "weather_code": 3 },
               "daily": {
                 "time": ["2027-01-01", "2027-01-02"],
                 "weather_code": [3, 61],
                 "temperature_2m_max": [3.1, 4.2],
-                "temperature_2m_min": [-1.2, 0.4]
+                "temperature_2m_min": [-1.2, 0.4],
+                "precipitation_probability_max": [2, 40],
+                "sunrise": ["2027-01-01T07:45", "2027-01-02T07:45"],
+                "sunset": ["2027-01-01T15:32", "2027-01-02T15:33"]
               }
             }
             """;
 
         var forecast = JsonSerializer.Deserialize(json, SnakeCaseJsonContext.Default.OpenMeteoForecast);
-        Assert.NotNull(forecast?.Current);
-        Assert.NotNull(forecast.Daily);
-        Assert.Equal(1.4, forecast.Current.Temperature2m, 3);
-        Assert.Equal("Pochmurno", WeatherCodes.ToPolishLabel(forecast.Current.WeatherCode));
-        Assert.Equal("Słaby deszcz", WeatherCodes.ToPolishLabel(forecast.Daily.WeatherCode![1]));
-        Assert.Equal(4.2, forecast.Daily.Temperature2mMax![1]);
-        Assert.Equal(0.4, forecast.Daily.Temperature2mMin![1]);
+        var weather = WeatherForecastMapper.Map(forecast, DashboardSettings.DefaultLocationName);
+
+        Assert.True(weather.Success);
+        Assert.Equal("Racibórz", weather.LocationName);
+        Assert.Equal("Pochmurno", weather.Today.Condition);
+        Assert.Equal("Słaby deszcz", weather.Tomorrow.Condition);
+        Assert.Equal(3.1, weather.Today.HighC);
+        Assert.Equal(-1.2, weather.Today.LowC);
+        Assert.Equal(2, weather.Today.PrecipitationProbability);
+        Assert.Equal(40, weather.Tomorrow.PrecipitationProbability);
+        Assert.Equal("07:45", weather.Sunrise);
+        Assert.Equal("15:32", weather.Sunset);
+        Assert.Equal(4.2, weather.Tomorrow.HighC);
+        Assert.Equal(0.4, weather.Tomorrow.LowC);
     }
 
     [Fact]
-    public void Deserialize_TodoistFixture_ReadsDueAndPriority()
+    public void Deserialize_TodoistFixture_ReadsDuePriorityAndProject()
     {
         const string json =
             """
@@ -43,6 +53,7 @@ public class OpenMeteoFixtureTests
                 {
                   "id": "1",
                   "content": "Kupić chleb",
+                  "project_id": "abc",
                   "checked": false,
                   "is_deleted": false,
                   "priority": 4,
@@ -57,6 +68,7 @@ public class OpenMeteoFixtureTests
         Assert.NotNull(page?.Results);
         Assert.Single(page.Results);
         Assert.Equal("Kupić chleb", page.Results[0].Content);
+        Assert.Equal("abc", page.Results[0].ProjectId);
         Assert.Equal("2027-01-01", page.Results[0].Due?.Date);
         Assert.Equal(4, page.Results[0].Priority);
     }

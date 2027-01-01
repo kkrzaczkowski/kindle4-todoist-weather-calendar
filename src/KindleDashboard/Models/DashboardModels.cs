@@ -20,14 +20,11 @@ internal sealed class WeatherSection
 {
     public bool Success { get; init; }
     public string? Error { get; init; }
-    public string LocationName { get; init; } = "Warszawa";
-    public double? CurrentTemperatureC { get; init; }
-    public string? CurrentCondition { get; init; }
-    public double? TodayHighC { get; init; }
-    public double? TodayLowC { get; init; }
-    public string? TomorrowCondition { get; init; }
-    public double? TomorrowHighC { get; init; }
-    public double? TomorrowLowC { get; init; }
+    public string LocationName { get; init; } = "Racibórz";
+    public WeatherDay Today { get; init; } = new();
+    public WeatherDay Tomorrow { get; init; } = new();
+    public string? Sunrise { get; init; }
+    public string? Sunset { get; init; }
 
     public static WeatherSection Failed(string locationName, string error) => new()
     {
@@ -35,6 +32,15 @@ internal sealed class WeatherSection
         LocationName = locationName,
         Error = error
     };
+}
+
+internal sealed class WeatherDay
+{
+    public int WeatherCode { get; init; }
+    public string Condition { get; init; } = "Warunki nieznane";
+    public double? HighC { get; init; }
+    public double? LowC { get; init; }
+    public int? PrecipitationProbability { get; init; }
 }
 
 internal sealed class CalendarSection
@@ -62,8 +68,12 @@ internal sealed class TodoistSection
 {
     public bool Success { get; init; }
     public string? Error { get; init; }
-    public IReadOnlyList<TodoistTaskItem> VisibleTasks { get; init; } = [];
-    public int RemainingCount { get; init; }
+    public IReadOnlyList<TodoistTaskItem> Past { get; init; } = [];
+    public IReadOnlyList<TodoistTaskItem> Today { get; init; } = [];
+    public IReadOnlyList<TodoistTaskItem> Future { get; init; } = [];
+    public int PastRemaining { get; init; }
+    public int TodayRemaining { get; init; }
+    public int FutureRemaining { get; init; }
 
     public static TodoistSection Failed(string error) => new()
     {
@@ -79,6 +89,13 @@ internal sealed class TodoistTaskItem
     public TimeOnly? DueTime { get; init; }
     public int Priority { get; init; }
     public bool Overdue { get; init; }
+    public string? ProjectName { get; init; }
+}
+
+internal sealed class CalendarDateGroup
+{
+    public required DateOnly Date { get; init; }
+    public required IReadOnlyList<CalendarEventItem> Events { get; init; }
 }
 
 internal sealed class GoogleServiceAccountCredentials
@@ -144,6 +161,12 @@ internal sealed class OpenMeteoDaily
 
     [JsonPropertyName("temperature_2m_min")]
     public List<double>? Temperature2mMin { get; set; }
+
+    [JsonPropertyName("precipitation_probability_max")]
+    public List<int?>? PrecipitationProbabilityMax { get; set; }
+
+    public List<string>? Sunrise { get; set; }
+    public List<string>? Sunset { get; set; }
 }
 
 internal sealed class TodoistFilterResponse
@@ -156,10 +179,23 @@ internal sealed class TodoistApiTask
 {
     public string? Id { get; set; }
     public string? Content { get; set; }
+    public string? ProjectId { get; set; }
     public bool Checked { get; set; }
     public bool IsDeleted { get; set; }
     public int Priority { get; set; }
     public TodoistDue? Due { get; set; }
+}
+
+internal sealed class TodoistProjectsResponse
+{
+    public List<TodoistProject>? Results { get; set; }
+    public string? NextCursor { get; set; }
+}
+
+internal sealed class TodoistProject
+{
+    public string? Id { get; set; }
+    public string? Name { get; set; }
 }
 
 internal sealed class TodoistDue

@@ -23,4 +23,6 @@ internal partial class CamelCaseJsonContext : JsonSerializerContext;
 [JsonSerializable(typeof(TodoistFilterResponse))]
 [JsonSerializable(typeof(TodoistApiTask))]
 [JsonSerializable(typeof(TodoistDue))]
+[JsonSerializable(typeof(TodoistProjectsResponse))]
+[JsonSerializable(typeof(TodoistProject))]
 internal partial class SnakeCaseJsonContext : JsonSerializerContext;

@@ -40,6 +40,21 @@ internal static class CalendarEventSelector
             .ToArray();
     }
 
+    public static IReadOnlyList<CalendarDateGroup> GroupByDate(
+        IEnumerable<CalendarEventItem> events,
+        TimeZoneInfo timeZone)
+    {
+        return events
+            .GroupBy(item => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(item.Start, timeZone).DateTime))
+            .OrderBy(group => group.Key)
+            .Select(group => new CalendarDateGroup
+            {
+                Date = group.Key,
+                Events = group.ToArray()
+            })
+            .ToArray();
+    }
+
     internal static bool TryMap(GoogleEvent item, TimeZoneInfo timeZone, out CalendarEventItem mapped)
     {
         mapped = null!;

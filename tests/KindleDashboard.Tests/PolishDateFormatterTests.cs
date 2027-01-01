@@ -21,4 +21,13 @@ public class PolishDateFormatterTests
         var date = new DateTimeOffset(year, month, day, 8, 0, 0, TimeSpan.FromHours(1));
         Assert.Equal(expected, PolishDateFormatter.FormatLongDate(date));
     }
+
+    [Fact]
+    public void HeaderFormats_UseCapitalizedWeekdayAndNumericCalendarDate()
+    {
+        var date = new DateTimeOffset(2026, 6, 28, 12, 0, 0, TimeSpan.FromHours(2));
+        Assert.Equal("Niedziela", PolishDateFormatter.FormatWeekday(date));
+        Assert.Equal("28 czerwca 2026", PolishDateFormatter.FormatDayMonthYear(date));
+        Assert.Equal("2027.01.01", PolishDateFormatter.FormatCalendarHeader(new DateOnly(2027, 1, 1)));
+    }
 }
