@@ -20,6 +20,7 @@ services:
       GOOGLE_CALENDAR_MAX_EVENTS: "6"
       CACHE_MINUTES: "10"
       GOOGLE_CALENDAR_CREDENTIALS_FILE: /run/secrets/google-service-account.json
+      APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
     volumes:
       - ./secrets:/run/secrets:ro
     mem_limit: 256m

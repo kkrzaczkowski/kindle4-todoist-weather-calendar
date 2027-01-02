@@ -19,6 +19,10 @@ internal sealed class DashboardSettings
     public string? TodoistApiToken { get; init; }
     public int CacheMinutes { get; init; } = 10;
     public int VisibleTaskLimit { get; init; } = 6;
+    public string? ApplicationInsightsConnectionString { get; init; }
+
+    public bool ApplicationInsightsEnabled
+        => !string.IsNullOrWhiteSpace(ApplicationInsightsConnectionString);
 
     public TimeZoneInfo ResolveTimeZone()
     {
@@ -61,7 +65,8 @@ internal sealed class DashboardSettings
             GoogleCalendarIds = calendarIds,
             GoogleCalendarMaxEvents = ParseInt(Environment.GetEnvironmentVariable("GOOGLE_CALENDAR_MAX_EVENTS"), 6, min: 1, max: 20),
             TodoistApiToken = FirstNonEmpty(Environment.GetEnvironmentVariable("TODOIST_API_TOKEN")),
-            CacheMinutes = ParseInt(Environment.GetEnvironmentVariable("CACHE_MINUTES"), 10, min: 0, max: 180)
+            CacheMinutes = ParseInt(Environment.GetEnvironmentVariable("CACHE_MINUTES"), 10, min: 0, max: 180),
+            ApplicationInsightsConnectionString = FirstNonEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING"))
         };
     }
 

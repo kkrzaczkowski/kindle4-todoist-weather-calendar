@@ -33,6 +33,8 @@ The API listens on the LAN with no authentication. Do **not** expose port 8080 (
 
 If Google or Todoist credentials are missing, the API still starts. `/dashboard` returns HTTP 200 with a PNG; failed sections show a short Polish error line.
 
+When `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, the API sends logs to Azure Application Insights. That includes Google Calendar, Todoist, and weather API calls, every exception, and each `GET /health` request. Tokens, the Google JSON key, and the connection string itself are not logged. If the connection string is empty, the same messages stay on the console.
+
 ## Google Calendar setup
 
 1. In Google Cloud, create a project and enable the **Google Calendar API**.
@@ -70,6 +72,7 @@ Provide the key in one of these ways:
 | `GOOGLE_CALENDAR_MAX_EVENTS` | `6` | Upcoming events to draw |
 | `TODOIST_API_TOKEN` | unset | Todoist personal token |
 | `CACHE_MINUTES` | `10` | Cache TTL for weather, calendar, and Todoist |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | unset | Application Insights connection string. Enables Azure log export when set |
 
 Battery is never cached. `GET /dashboard?batt=85` draws `85%`. If `batt` is missing or not an integer 0–100, the image still returns and battery is shown as `—`.
 
@@ -77,7 +80,7 @@ Weather, calendar, and Todoist responses are cached for about 10 minutes so a 30
 
 ## Docker on QNAP
 
-1. Copy `.env.example` to `.env` and fill in the token and calendar IDs.
+1. Copy `.env.example` to `.env` and fill in the token, calendar IDs, and Application Insights connection string if you use Azure logging.
 2. Save the Google service account JSON as `secrets/google-service-account.json`.
 3. Build and start the linux/amd64 container:
 

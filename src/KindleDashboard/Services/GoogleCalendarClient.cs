@@ -10,14 +10,16 @@ internal sealed class GoogleCalendarClient
 {
     private readonly HttpClient _http;
     private readonly DashboardSettings _settings;
+    private readonly ILogger<GoogleCalendarClient> _logger;
     private readonly SemaphoreSlim _tokenGate = new(1, 1);
     private string? _accessToken;
     private DateTimeOffset _tokenExpiresAt = DateTimeOffset.MinValue;
 
-    public GoogleCalendarClient(HttpClient http, DashboardSettings settings)
+    public GoogleCalendarClient(HttpClient http, DashboardSettings settings, ILogger<GoogleCalendarClient> logger)
     {
         _http = http;
         _settings = settings;
+        _logger = logger;
     }
 
     public bool HasCredentials => !string.IsNullOrWhiteSpace(_settings.GoogleCredentialsJson);
@@ -29,6 +31,8 @@ internal sealed class GoogleCalendarClient
             throw new InvalidOperationException("missing-credentials");
         }
 
+        _logger.LogInformation("Starting Google Calendar integration");
+
         var credentials = GoogleJwt.ParseCredentials(_settings.GoogleCredentialsJson!);
         var token = await GetAccessTokenAsync(credentials, utcNow, cancellationToken).ConfigureAwait(false);
         var calendarIds = _settings.GoogleCalendarIds.Count > 0
@@ -38,6 +42,7 @@ internal sealed class GoogleCalendarClient
         var events = new List<GoogleEvent>();
         Exception? lastError = null;
         var anySuccess = false;
+        var failedCalendars = 0;
 
         foreach (var calendarId in calendarIds)
         {
@@ -45,14 +50,22 @@ internal sealed class GoogleCalendarClient
             {
                 var page = await FetchCalendarAsync(calendarId, token, utcNow, cancellationToken).ConfigureAwait(false);
                 anySuccess = true;
+                var count = page.Items?.Count ?? 0;
                 if (page.Items is { Count: > 0 })
                 {
                     events.AddRange(page.Items);
                 }
+
+                _logger.LogInformation(
+                    "Google Calendar API returned {EventCount} events for calendar {CalendarId}",
+                    count,
+                    calendarId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                failedCalendars++;
                 lastError = ex;
+                _logger.LogError(ex, "Google Calendar API failed for calendar {CalendarId}", calendarId);
             }
         }
 
@@ -66,6 +79,12 @@ internal sealed class GoogleCalendarClient
 
             throw lastError ?? new InvalidOperationException("Nie udało się pobrać kalendarza.");
         }
+
+        _logger.LogInformation(
+            "Google Calendar integration finished. Calendars={CalendarCount} FailedCalendars={FailedCalendars} Events={EventCount}",
+            calendarIds.Count,
+            failedCalendars,
+            events.Count);
 
         return events;
     }
@@ -83,10 +102,20 @@ internal sealed class GoogleCalendarClient
             $"?singleEvents=true&orderBy=startTime&maxResults=25&timeMin={timeMin}" +
             $"&timeZone={Uri.EscapeDataString(_settings.TimeZoneId)}";
 
+        _logger.LogInformation("Calling Google Calendar API for calendar {CalendarId}", calendarId);
+
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogError(
+                "Google Calendar API returned HTTP {StatusCode} for calendar {CalendarId}",
+                (int)response.StatusCode,
+                calendarId);
+            response.EnsureSuccessStatusCode();
+        }
+
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         return await JsonSerializer.DeserializeAsync(stream, CamelCaseJsonContext.Default.GoogleEventsResponse, cancellationToken)
             .ConfigureAwait(false)
@@ -100,6 +129,7 @@ internal sealed class GoogleCalendarClient
     {
         if (_accessToken is not null && utcNow < _tokenExpiresAt)
         {
+            _logger.LogInformation("Reusing cached Google Calendar access token");
             return _accessToken;
         }
 
@@ -108,6 +138,7 @@ internal sealed class GoogleCalendarClient
         {
             if (_accessToken is not null && utcNow < _tokenExpiresAt)
             {
+                _logger.LogInformation("Reusing cached Google Calendar access token");
                 return _accessToken;
             }
 
@@ -121,8 +152,15 @@ internal sealed class GoogleCalendarClient
             var tokenUri = string.IsNullOrWhiteSpace(credentials.TokenUri)
                 ? "https://oauth2.googleapis.com/token"
                 : credentials.TokenUri;
+
+            _logger.LogInformation("Requesting Google OAuth access token for Calendar API");
             using var response = await _http.PostAsync(tokenUri, content, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError("Google OAuth token endpoint returned HTTP {StatusCode}", (int)response.StatusCode);
+                response.EnsureSuccessStatusCode();
+            }
+
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var token = await JsonSerializer.DeserializeAsync(stream, SnakeCaseJsonContext.Default.GoogleTokenResponse, cancellationToken)
                 .ConfigureAwait(false);
@@ -135,6 +173,7 @@ internal sealed class GoogleCalendarClient
             var lifetime = token.ExpiresIn > 120 ? token.ExpiresIn - 60 : Math.Max(token.ExpiresIn, 30);
             _accessToken = token.AccessToken;
             _tokenExpiresAt = utcNow.AddSeconds(lifetime);
+            _logger.LogInformation("Google OAuth access token acquired. ExpiresInSeconds={ExpiresIn}", token.ExpiresIn);
             return _accessToken;
         }
         finally

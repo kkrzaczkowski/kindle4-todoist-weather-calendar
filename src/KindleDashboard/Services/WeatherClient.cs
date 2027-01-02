@@ -10,11 +10,13 @@ internal sealed class WeatherClient
 {
     private readonly HttpClient _http;
     private readonly DashboardSettings _settings;
+    private readonly ILogger<WeatherClient> _logger;
 
-    public WeatherClient(HttpClient http, DashboardSettings settings)
+    public WeatherClient(HttpClient http, DashboardSettings settings, ILogger<WeatherClient> logger)
     {
         _http = http;
         _settings = settings;
+        _logger = logger;
     }
 
     public async Task<WeatherSection> FetchAsync(CancellationToken cancellationToken)
@@ -27,13 +29,40 @@ internal sealed class WeatherClient
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset" +
             $"&timezone={tz}&forecast_days=2";
 
+        _logger.LogInformation(
+            "Calling weather API Open-Meteo for {Latitude},{Longitude} timezone {TimeZone}",
+            lat,
+            lon,
+            _settings.TimeZoneId);
+
         using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogError("Weather API Open-Meteo returned HTTP {StatusCode}", (int)response.StatusCode);
+            response.EnsureSuccessStatusCode();
+        }
+
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         var forecast = await JsonSerializer.DeserializeAsync(stream, SnakeCaseJsonContext.Default.OpenMeteoForecast, cancellationToken)
             .ConfigureAwait(false);
 
-        return WeatherForecastMapper.Map(forecast, _settings.WeatherLocationName);
+        WeatherSection section;
+        try
+        {
+            section = WeatherForecastMapper.Map(forecast, _settings.WeatherLocationName);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Weather API Open-Meteo returned an incomplete forecast");
+            throw;
+        }
+
+        _logger.LogInformation(
+            "Weather API Open-Meteo succeeded with HTTP {StatusCode}. Today={TodayCondition} Tomorrow={TomorrowCondition}",
+            (int)response.StatusCode,
+            section.Today.Condition,
+            section.Tomorrow.Condition);
+        return section;
     }
 }
 

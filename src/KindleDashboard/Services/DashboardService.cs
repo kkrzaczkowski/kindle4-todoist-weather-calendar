@@ -61,11 +61,13 @@ internal sealed class DashboardService
     {
         try
         {
-            return await _weather.FetchAsync(cancellationToken).ConfigureAwait(false);
+            var weather = await _weather.FetchAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Weather integration succeeded");
+            return weather;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Weather fetch failed");
+            _logger.LogError(ex, "Weather fetch failed");
             return WeatherSection.Failed(_settings.WeatherLocationName, "Nie udało się pobrać pogody");
         }
     }
@@ -74,6 +76,7 @@ internal sealed class DashboardService
     {
         if (!_calendar.HasCredentials)
         {
+            _logger.LogInformation("Google Calendar integration skipped because credentials are not configured");
             return CalendarSection.Failed("Brak konfiguracji Google Calendar");
         }
 
@@ -81,6 +84,10 @@ internal sealed class DashboardService
         {
             var events = await _calendar.FetchUpcomingAsync(utcNow, cancellationToken).ConfigureAwait(false);
             var selected = CalendarEventSelector.SelectUpcoming(events, utcNow, timeZone, _settings.GoogleCalendarMaxEvents);
+            _logger.LogInformation(
+                "Google Calendar integration succeeded. Fetched={FetchedCount} Selected={SelectedCount}",
+                events.Count,
+                selected.Count);
             return new CalendarSection
             {
                 Success = true,
@@ -89,7 +96,7 @@ internal sealed class DashboardService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Calendar fetch failed");
+            _logger.LogError(ex, "Calendar fetch failed");
             var message = ex is InvalidOperationException && ex.Message.Contains("GOOGLE_CALENDAR_IDS", StringComparison.Ordinal)
                 ? "Ustaw identyfikatory kalendarzy"
                 : "Nie udało się pobrać kalendarza";
@@ -101,6 +108,7 @@ internal sealed class DashboardService
     {
         if (string.IsNullOrWhiteSpace(_settings.TodoistApiToken))
         {
+            _logger.LogInformation("Todoist integration skipped because TODOIST_API_TOKEN is not configured");
             return TodoistSection.Failed("Brak tokenu Todoist");
         }
 
@@ -111,6 +119,11 @@ internal sealed class DashboardService
             var (past, pastRemaining) = TodoistTaskSelector.Cap(grouped.Past, _settings.VisibleTaskLimit);
             var (today, todayRemaining) = TodoistTaskSelector.Cap(grouped.Today, _settings.VisibleTaskLimit);
             var (future, futureRemaining) = TodoistTaskSelector.Cap(grouped.Future, _settings.VisibleTaskLimit);
+            _logger.LogInformation(
+                "Todoist integration succeeded. Past={PastCount} Today={TodayCount} Future={FutureCount}",
+                past.Count,
+                today.Count,
+                future.Count);
             return new TodoistSection
             {
                 Success = true,
@@ -124,7 +137,7 @@ internal sealed class DashboardService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Todoist fetch failed");
+            _logger.LogError(ex, "Todoist fetch failed");
             return TodoistSection.Failed("Nie udało się pobrać zadań");
         }
     }

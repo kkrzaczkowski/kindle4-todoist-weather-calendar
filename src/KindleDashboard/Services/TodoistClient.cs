@@ -10,11 +10,13 @@ internal sealed class TodoistClient
 {
     private readonly HttpClient _http;
     private readonly DashboardSettings _settings;
+    private readonly ILogger<TodoistClient> _logger;
 
-    public TodoistClient(HttpClient http, DashboardSettings settings)
+    public TodoistClient(HttpClient http, DashboardSettings settings, ILogger<TodoistClient> logger)
     {
         _http = http;
         _settings = settings;
+        _logger = logger;
     }
 
     public async Task<TodoistFetchResult> FetchDashboardTasksAsync(CancellationToken cancellationToken)
@@ -24,8 +26,13 @@ internal sealed class TodoistClient
             throw new InvalidOperationException("missing-token");
         }
 
+        _logger.LogInformation("Starting Todoist integration");
         var tasks = await FetchFilteredTasksAsync("overdue | today | 14 days", cancellationToken).ConfigureAwait(false);
         var projects = await FetchProjectsAsync(cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation(
+            "Todoist integration finished. Tasks={TaskCount} Projects={ProjectCount}",
+            tasks.Count,
+            projects.Count);
         return new TodoistFetchResult(tasks, projects);
     }
 
@@ -33,6 +40,7 @@ internal sealed class TodoistClient
     {
         var tasks = new List<TodoistApiTask>();
         string? cursor = null;
+        var pages = 0;
 
         do
         {
@@ -42,9 +50,16 @@ internal sealed class TodoistClient
                 url += "&cursor=" + Uri.EscapeDataString(cursor);
             }
 
+            pages++;
+            _logger.LogInformation("Calling Todoist tasks API page {Page}", pages);
             using var request = CreateRequest(url);
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError("Todoist tasks API returned HTTP {StatusCode}", (int)response.StatusCode);
+                response.EnsureSuccessStatusCode();
+            }
+
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var page = await JsonSerializer.DeserializeAsync(stream, SnakeCaseJsonContext.Default.TodoistFilterResponse, cancellationToken)
                 .ConfigureAwait(false);
@@ -58,6 +73,7 @@ internal sealed class TodoistClient
         }
         while (!string.IsNullOrWhiteSpace(cursor) && tasks.Count < 1000);
 
+        _logger.LogInformation("Todoist tasks API succeeded. Pages={PageCount} Tasks={TaskCount}", pages, tasks.Count);
         return tasks;
     }
 
@@ -65,6 +81,7 @@ internal sealed class TodoistClient
     {
         var projects = new Dictionary<string, string>(StringComparer.Ordinal);
         string? cursor = null;
+        var pages = 0;
 
         do
         {
@@ -74,10 +91,15 @@ internal sealed class TodoistClient
                 url += "&cursor=" + Uri.EscapeDataString(cursor);
             }
 
+            pages++;
+            _logger.LogInformation("Calling Todoist projects API page {Page}", pages);
             using var request = CreateRequest(url);
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                _logger.LogWarning(
+                    "Todoist projects API returned HTTP {StatusCode}. Continuing without project names",
+                    (int)response.StatusCode);
                 return projects;
             }
 
@@ -100,6 +122,7 @@ internal sealed class TodoistClient
         }
         while (!string.IsNullOrWhiteSpace(cursor) && projects.Count < 1000);
 
+        _logger.LogInformation("Todoist projects API succeeded. Pages={PageCount} Projects={ProjectCount}", pages, projects.Count);
         return projects;
     }
 
