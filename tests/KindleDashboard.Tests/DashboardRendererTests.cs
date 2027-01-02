@@ -1,6 +1,8 @@
 using KindleDashboard.Models;
 using KindleDashboard.Rendering;
 using KindleDashboard.Services;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace KindleDashboard.Tests;
 
@@ -68,6 +70,45 @@ public class DashboardRendererTests
         Assert.Equal(8, info.BitDepth);
         Assert.Equal(0, info.ColorType);
         Assert.False(info.HasTransparencyChunk);
+    }
+
+    [Fact]
+    public void Render_StacksCalendarAboveTasksWithoutColumnDivider()
+    {
+        var renderer = new DashboardRenderer();
+        var png = renderer.Render(CreateFilledSnapshot(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
+        using var image = Image.Load<L8>(png);
+
+        var verticalDark = 0;
+        for (var y = 250; y < 780; y++)
+        {
+            if (image[300, y].PackedValue < 40)
+            {
+                verticalDark++;
+            }
+        }
+
+        Assert.True(verticalDark < 8, $"unexpected column divider pixels: {verticalDark}");
+
+        var splitRows = 0;
+        for (var y = 300; y < 560; y++)
+        {
+            var dark = 0;
+            for (var x = 20; x < 580; x++)
+            {
+                if (image[x, y].PackedValue < 40)
+                {
+                    dark++;
+                }
+            }
+
+            if (dark > 500)
+            {
+                splitRows++;
+            }
+        }
+
+        Assert.True(splitRows >= 2, "expected a horizontal divider between calendar and tasks");
     }
 
     [Fact]
