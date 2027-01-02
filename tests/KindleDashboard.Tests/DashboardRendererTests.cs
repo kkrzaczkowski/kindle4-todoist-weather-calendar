@@ -1,5 +1,6 @@
 using KindleDashboard.Models;
 using KindleDashboard.Rendering;
+using KindleDashboard.Services;
 
 namespace KindleDashboard.Tests;
 
@@ -20,6 +21,53 @@ public class DashboardRendererTests
         Assert.True(png.Length > 1000);
         Assert.Equal(600, DashboardRenderer.Width);
         Assert.Equal(800, DashboardRenderer.Height);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(45)]
+    [InlineData(53)]
+    [InlineData(61)]
+    [InlineData(71)]
+    [InlineData(95)]
+    [InlineData(1234)]
+    public void Render_WeatherIconsKeepKindlePngConstraints(int weatherCode)
+    {
+        var renderer = new DashboardRenderer();
+        var snapshot = CreateFilledSnapshot();
+        snapshot = new DashboardSnapshot
+        {
+            LocalNow = snapshot.LocalNow,
+            BatteryPercent = snapshot.BatteryPercent,
+            Weather = new WeatherSection
+            {
+                Success = true,
+                LocationName = "Racibórz",
+                Sunrise = snapshot.Weather.Sunrise,
+                Sunset = snapshot.Weather.Sunset,
+                Today = new WeatherDay
+                {
+                    WeatherCode = weatherCode,
+                    Condition = WeatherCodes.ToPolishLabel(weatherCode),
+                    HighC = 3,
+                    LowC = -1,
+                    PrecipitationProbability = 2
+                },
+                Tomorrow = snapshot.Weather.Tomorrow
+            },
+            Calendar = snapshot.Calendar,
+            Tasks = snapshot.Tasks
+        };
+
+        var png = renderer.Render(snapshot, TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
+        var info = PngInspector.Read(png);
+        Assert.Equal(600, info.Width);
+        Assert.Equal(800, info.Height);
+        Assert.Equal(8, info.BitDepth);
+        Assert.Equal(0, info.ColorType);
+        Assert.False(info.HasTransparencyChunk);
     }
 
     [Fact]

@@ -88,12 +88,12 @@ internal sealed class DashboardRenderer
             return;
         }
 
-        WeatherIcons.Draw(ctx, WeatherCodes.ToIcon(day.WeatherCode), x + 4, 48, 36);
-        DrawText(ctx, Truncate(day.Condition, _smallFont, width - 52), _smallFont, x + 48, 56);
-        DrawText(ctx, FormatHighLow(day.HighC, day.LowC), _titleFont, x, 96);
+        const float iconSize = 64f;
+        WeatherIcons.Draw(ctx, WeatherCodes.ToIcon(day.WeatherCode), x + 2, 42, iconSize);
+        DrawWrapped(ctx, day.Condition, _smallFont, x, 110, width - 10, 2);
+        DrawText(ctx, FormatHighLow(day.HighC, day.LowC), _titleFont, x, 146);
         var precip = day.PrecipitationProbability is int value ? $"{value}%" : "—";
-        DrawText(ctx, precip, _bodyFont, x, 126);
-        DrawText(ctx, weather.LocationName, _tinyFont, x, 152);
+        DrawText(ctx, precip, _bodyFont, x, 176);
     }
 
     private void DrawDateColumn(IImageProcessingContext ctx, DashboardSnapshot snapshot, float x, float width)
@@ -103,8 +103,8 @@ internal sealed class DashboardRenderer
 
         var sunrise = snapshot.Weather.Success ? snapshot.Weather.Sunrise ?? "—" : "—";
         var sunset = snapshot.Weather.Success ? snapshot.Weather.Sunset ?? "—" : "—";
-        DrawText(ctx, $"Wschód {sunrise}", _smallFont, x, 96);
-        DrawText(ctx, $"Zachód {sunset}", _smallFont, x, 118);
+        DrawText(ctx, $"Wschód {sunrise}", _smallFont, x, 146);
+        DrawText(ctx, $"Zachód {sunset}", _smallFont, x, 168);
     }
 
     private void DrawBattery(IImageProcessingContext ctx, int? percent)
@@ -329,85 +329,5 @@ internal sealed class DashboardRenderer
         using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Brak osadzonej czcionki {resourceName}.");
         return collection.Add(stream);
-    }
-}
-
-internal static class WeatherIcons
-{
-    public static void Draw(IImageProcessingContext ctx, WeatherIconKind kind, float x, float y, float size)
-    {
-        switch (kind)
-        {
-            case WeatherIconKind.Sun:
-                DrawSun(ctx, x, y, size);
-                break;
-            case WeatherIconKind.PartlyCloudy:
-                DrawSun(ctx, x, y, size * 0.72f);
-                DrawCloud(ctx, x + 8, y + 12, size * 0.78f);
-                break;
-            case WeatherIconKind.Cloud:
-                DrawCloud(ctx, x, y + 6, size);
-                break;
-            case WeatherIconKind.Rain:
-                DrawCloud(ctx, x, y, size * 0.9f);
-                DrawRain(ctx, x, y, size);
-                break;
-            case WeatherIconKind.Snow:
-                DrawCloud(ctx, x, y, size * 0.9f);
-                DrawSnow(ctx, x, y, size);
-                break;
-            case WeatherIconKind.Storm:
-                DrawCloud(ctx, x, y, size * 0.9f);
-                DrawStorm(ctx, x, y, size);
-                break;
-        }
-    }
-
-    private static void DrawSun(IImageProcessingContext ctx, float x, float y, float size)
-    {
-        var cx = x + (size / 2f);
-        var cy = y + (size / 2f);
-        var radius = size * 0.22f;
-        ctx.Draw(Color.Black, 1.6f, new EllipsePolygon(cx, cy, radius));
-        for (var i = 0; i < 8; i++)
-        {
-            var angle = i * MathF.PI / 4f;
-            var inner = radius + 3;
-            var outer = radius + 8;
-            ctx.DrawLine(
-                Color.Black,
-                1.5f,
-                new PointF(cx + (MathF.Cos(angle) * inner), cy + (MathF.Sin(angle) * inner)),
-                new PointF(cx + (MathF.Cos(angle) * outer), cy + (MathF.Sin(angle) * outer)));
-        }
-    }
-
-    private static void DrawCloud(IImageProcessingContext ctx, float x, float y, float size)
-    {
-        ctx.Draw(Color.Black, 1.6f, new EllipsePolygon(x + (size * 0.32f), y + (size * 0.42f), size * 0.20f, size * 0.16f));
-        ctx.Draw(Color.Black, 1.6f, new EllipsePolygon(x + (size * 0.55f), y + (size * 0.36f), size * 0.24f, size * 0.20f));
-        ctx.Draw(Color.Black, 1.6f, new EllipsePolygon(x + (size * 0.74f), y + (size * 0.46f), size * 0.18f, size * 0.14f));
-        ctx.DrawLine(Color.Black, 1.6f, new PointF(x + (size * 0.18f), y + (size * 0.58f)), new PointF(x + (size * 0.88f), y + (size * 0.58f)));
-    }
-
-    private static void DrawRain(IImageProcessingContext ctx, float x, float y, float size)
-    {
-        ctx.DrawLine(Color.Black, 1.5f, new PointF(x + (size * 0.32f), y + (size * 0.68f)), new PointF(x + (size * 0.26f), y + (size * 0.88f)));
-        ctx.DrawLine(Color.Black, 1.5f, new PointF(x + (size * 0.52f), y + (size * 0.68f)), new PointF(x + (size * 0.46f), y + (size * 0.88f)));
-        ctx.DrawLine(Color.Black, 1.5f, new PointF(x + (size * 0.72f), y + (size * 0.68f)), new PointF(x + (size * 0.66f), y + (size * 0.88f)));
-    }
-
-    private static void DrawSnow(IImageProcessingContext ctx, float x, float y, float size)
-    {
-        ctx.Fill(Color.Black, new EllipsePolygon(x + (size * 0.32f), y + (size * 0.78f), 1.6f));
-        ctx.Fill(Color.Black, new EllipsePolygon(x + (size * 0.52f), y + (size * 0.84f), 1.6f));
-        ctx.Fill(Color.Black, new EllipsePolygon(x + (size * 0.72f), y + (size * 0.78f), 1.6f));
-    }
-
-    private static void DrawStorm(IImageProcessingContext ctx, float x, float y, float size)
-    {
-        ctx.DrawLine(Color.Black, 1.7f, new PointF(x + (size * 0.52f), y + (size * 0.62f)), new PointF(x + (size * 0.40f), y + (size * 0.78f)));
-        ctx.DrawLine(Color.Black, 1.7f, new PointF(x + (size * 0.40f), y + (size * 0.78f)), new PointF(x + (size * 0.58f), y + (size * 0.78f)));
-        ctx.DrawLine(Color.Black, 1.7f, new PointF(x + (size * 0.58f), y + (size * 0.78f)), new PointF(x + (size * 0.44f), y + (size * 0.96f)));
     }
 }

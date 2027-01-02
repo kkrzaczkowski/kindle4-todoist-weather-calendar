@@ -63,7 +63,7 @@ Provide the key in one of these ways:
 | `DASHBOARD_TIMEZONE` | `Europe/Warsaw` | Date, weather day boundary, Todoist grouping |
 | `WEATHER_LATITUDE` | `50.0919` | Open-Meteo latitude |
 | `WEATHER_LONGITUDE` | `18.2193` | Open-Meteo longitude |
-| `WEATHER_LOCATION_NAME` | `Racibórz` | Label on the image |
+| `WEATHER_LOCATION_NAME` | `Racibórz` | Weather location name used in configuration |
 | `GOOGLE_CALENDAR_CREDENTIALS_JSON` | unset | Service account JSON |
 | `GOOGLE_CALENDAR_CREDENTIALS_FILE` | unset | Path to the JSON file |
 | `GOOGLE_CALENDAR_IDS` | empty | Comma-separated calendar IDs |
