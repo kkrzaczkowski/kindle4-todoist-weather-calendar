@@ -49,6 +49,19 @@ internal static class WeatherIcons
         }
     }
 
+    public static void DrawDrop(IImageProcessingContext ctx, float x, float y, float height)
+    {
+        System.Numerics.Vector2 V(float nx, float ny) => new(x + (nx * height), y + (ny * height));
+
+        var builder = new PathBuilder();
+        builder.MoveTo(V(0.36f, 0f));
+        builder.CubicBezierTo(V(0.44f, 0.24f), V(0.72f, 0.42f), V(0.72f, 0.66f));
+        builder.CubicBezierTo(V(0.72f, 1.11f), V(0f, 1.11f), V(0f, 0.66f));
+        builder.CubicBezierTo(V(0f, 0.42f), V(0.28f, 0.24f), V(0.36f, 0f));
+        builder.CloseFigure();
+        ctx.Fill(Color.Black, builder.Build());
+    }
+
     private static void DrawSun(IImageProcessingContext ctx, float x, float y, float size)
     {
         var cx = x + (size / 2f);
