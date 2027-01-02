@@ -1,0 +1,26 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kindle-dashboard:latest
+    platform: linux/amd64
+    container_name: kindle-dashboard
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      DASHBOARD_PORT: "8080"
+      DASHBOARD_TIMEZONE: Europe/Warsaw
+      WEATHER_LATITUDE: "50.0919"
+      WEATHER_LONGITUDE: "18.2193"
+      WEATHER_LOCATION_NAME: Racibórz
+      GOOGLE_CALENDAR_MAX_EVENTS: "6"
+      CACHE_MINUTES: "10"
+      GOOGLE_CALENDAR_CREDENTIALS_FILE: /run/secrets/google-service-account.json
+    volumes:
+      - ./secrets:/run/secrets:ro
+    mem_limit: 256m
+    cpus: 0.50

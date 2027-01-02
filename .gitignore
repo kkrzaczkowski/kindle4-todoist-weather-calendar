@@ -38,6 +38,10 @@ ScaffoldingReadMe.txt
 
 # dotenv environment variables file
 .env
+secrets/*
+!secrets/.gitkeep
+
+
 
 # Others
 ~$*
