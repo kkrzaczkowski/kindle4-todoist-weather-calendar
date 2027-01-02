@@ -16,28 +16,45 @@ internal sealed class DashboardRenderer
 {
     public const int Width = 600;
     public const int Height = 800;
-    private const int Margin = 16;
-    private const int HeaderBottom = 228;
-    private const int TasksMinHeight = 268;
+    internal const int Margin = 12;
+    internal const int CardGap = 8;
+    internal const int HeaderHeight = 138;
+    internal const int TitleBarHeight = 28;
 
+    private const int Border = 2;
+    private const int Padding = 14;
+    private const int ContentTop = TitleBarHeight + 6;
+    private const int ContentBottom = 8;
+    private const int CardWidth = Width - (Margin * 2);
+    private const int WeatherColumnWidth = 188;
+    private const float MessageSize = 17f;
+    private const int CardsTop = Margin + HeaderHeight + CardGap;
+
+    private static readonly Color Ink = Color.Black;
+    private static readonly Color Paper = Color.White;
+    private static readonly Color SecondaryInk = Color.FromRgb(0x44, 0x44, 0x44);
+    private static readonly Color Rule = Color.FromRgb(0x99, 0x99, 0x99);
+
+    private readonly FontFamily _family;
     private readonly Font _titleFont;
-    private readonly Font _sectionFont;
-    private readonly Font _bodyFont;
-    private readonly Font _smallFont;
-    private readonly Font _tinyFont;
     private readonly Font _weekdayFont;
+    private readonly Font _dateFont;
+    private readonly Font _valueFont;
+    private readonly Font _smallFont;
+    private readonly Font _labelFont;
 
     public DashboardRenderer()
     {
+        // Both files belong to the "Noto Sans" family, so the weight must be requested explicitly.
         var collection = new FontCollection();
-        var regular = LoadFamily(collection, "KindleDashboard.Fonts.NotoSans-Regular.ttf");
-        var bold = LoadFamily(collection, "KindleDashboard.Fonts.NotoSans-Bold.ttf");
-        _titleFont = bold.CreateFont(20);
-        _sectionFont = bold.CreateFont(18);
-        _bodyFont = regular.CreateFont(15);
-        _smallFont = regular.CreateFont(13);
-        _tinyFont = regular.CreateFont(12);
-        _weekdayFont = bold.CreateFont(22);
+        _family = LoadFamily(collection, "KindleDashboard.Fonts.NotoSans-Regular.ttf");
+        LoadFamily(collection, "KindleDashboard.Fonts.NotoSans-Bold.ttf");
+        _titleFont = Bold(17);
+        _weekdayFont = Bold(25);
+        _dateFont = Regular(17);
+        _valueFont = Bold(15);
+        _smallFont = Regular(14);
+        _labelFont = Regular(13);
     }
 
     public byte[] Render(DashboardSnapshot snapshot, TimeZoneInfo timeZone)
@@ -57,298 +74,437 @@ internal sealed class DashboardRenderer
 
     private void Draw(IImageProcessingContext ctx, DashboardSnapshot snapshot, TimeZoneInfo timeZone)
     {
-        DrawBattery(ctx, snapshot.BatteryPercent);
         DrawHeader(ctx, snapshot);
-        ctx.Fill(Color.Black, new RectangleF(Margin, HeaderBottom, Width - (Margin * 2), 2));
-        var calendarBottom = DrawCalendar(ctx, snapshot.Calendar, timeZone);
-        var splitY = Math.Clamp(calendarBottom + 12, HeaderBottom + 88, Height - TasksMinHeight);
-        ctx.Fill(Color.Black, new RectangleF(Margin, splitY, Width - (Margin * 2), 2));
-        DrawTasks(ctx, snapshot.Tasks, splitY);
+
+        IReadOnlyList<CalendarDateGroup> dates = snapshot.Calendar.Success
+            ? CalendarEventSelector.GroupByDate(snapshot.Calendar.Events, timeZone)
+            : [];
+        var tasks = TaskGroups(snapshot.Tasks);
+
+        const int chrome = ContentTop + ContentBottom;
+        const int available = Height - Margin - CardsTop - CardGap - (chrome * 2);
+        var layout = DashboardLayout.Plan(
+            available,
+            dates.Select(date => date.Events.Count).ToArray(),
+            tasks.Select(group => group.Items.Count).ToArray());
+
+        var calendarHeight = layout.CalendarContentHeight + chrome;
+        DrawCalendar(ctx, snapshot.Calendar, dates, layout, timeZone, CardsTop, calendarHeight);
+
+        var tasksTop = CardsTop + calendarHeight + CardGap;
+        DrawTasks(ctx, snapshot.Tasks, tasks, layout, tasksTop, Height - Margin - tasksTop);
     }
 
     private void DrawHeader(IImageProcessingContext ctx, DashboardSnapshot snapshot)
     {
-        var colWidth = (Width - (Margin * 2)) / 3f;
-        DrawWeatherColumn(ctx, "Dziś", snapshot.Weather, snapshot.Weather.Today, Margin, colWidth);
-        DrawWeatherColumn(ctx, "Jutro", snapshot.Weather, snapshot.Weather.Tomorrow, Margin + colWidth, colWidth);
-        DrawDateColumn(ctx, snapshot, Margin + (colWidth * 2), colWidth);
-    }
+        const int today = Margin;
+        const int tomorrow = today + WeatherColumnWidth;
+        const int date = tomorrow + WeatherColumnWidth;
+        const int bodyTop = Margin + TitleBarHeight;
+        const int bodyHeight = HeaderHeight - TitleBarHeight;
 
-    private void DrawWeatherColumn(
-        IImageProcessingContext ctx,
-        string title,
-        WeatherSection weather,
-        WeatherDay day,
-        float x,
-        float width)
-    {
-        DrawCenteredIn(ctx, title, _sectionFont, x, width, 18);
-        if (!weather.Success)
+        DrawCard(ctx, Margin, HeaderHeight);
+        FillRect(ctx, Ink, date, bodyTop, 1, bodyHeight);
+        DrawBarDivider(ctx, date);
+
+        if (snapshot.Weather.Success)
         {
-            DrawWrapped(ctx, weather.Error ?? "Nie udało się pobrać pogody", _smallFont, x, 52, width - 8, 3);
-            return;
+            FillRect(ctx, Ink, tomorrow, bodyTop, 1, bodyHeight);
+            DrawBarDivider(ctx, tomorrow);
+            DrawWeatherColumn(ctx, "Dziś", snapshot.Weather.Today, today, bodyTop);
+            DrawWeatherColumn(ctx, "Jutro", snapshot.Weather.Tomorrow, tomorrow, bodyTop);
+        }
+        else
+        {
+            DrawBarTitle(ctx, "Pogoda", today + WeatherColumnWidth);
+            DrawMessage(
+                ctx,
+                snapshot.Weather.Error ?? "Nie udało się pobrać pogody",
+                isError: true,
+                Regular(MessageSize),
+                today,
+                bodyTop,
+                WeatherColumnWidth * 2,
+                bodyHeight);
         }
 
-        const float iconSize = 64f;
-        WeatherIcons.Draw(ctx, WeatherCodes.ToIcon(day.WeatherCode), x + ((width - iconSize) / 2f), 42, iconSize);
-        DrawWrappedCentered(ctx, day.Condition, _smallFont, x, 110, width - 10, 2);
-        DrawCenteredIn(ctx, FormatHighLow(day.HighC, day.LowC), _titleFont, x, width, 146);
-        var precip = day.PrecipitationProbability is int value ? $"{value}%" : "—";
-        DrawCenteredIn(ctx, precip, _bodyFont, x, width, 176);
+        DrawBattery(ctx, snapshot.BatteryPercent);
+        DrawDateColumn(ctx, snapshot, date, bodyTop);
     }
 
-    private void DrawDateColumn(IImageProcessingContext ctx, DashboardSnapshot snapshot, float x, float width)
+    private void DrawWeatherColumn(IImageProcessingContext ctx, string title, WeatherDay day, int x, int top)
     {
-        DrawText(ctx, PolishDateFormatter.FormatWeekday(snapshot.LocalNow), _weekdayFont, x, 18);
-        DrawText(ctx, Truncate(PolishDateFormatter.FormatDayMonthYear(snapshot.LocalNow), _bodyFont, width - 8), _bodyFont, x, 50);
+        const float iconSize = 54f;
+        const float iconGap = 10f;
+        const float maxWidth = WeatherColumnWidth - 16;
+        var center = x + (WeatherColumnWidth / 2f);
+
+        DrawBarTitle(ctx, title, center);
+
+        var temperature = FormatHighLow(day.HighC, day.LowC);
+        var temperatureFont = FitBold(temperature, 23, maxWidth - iconSize - iconGap);
+        var textWidth = MeasureWidth(temperature, temperatureFont);
+        var left = center - ((iconSize + iconGap + textWidth) / 2f);
+        var textLeft = left + iconSize + iconGap;
+
+        WeatherIcons.Draw(ctx, WeatherCodes.ToIcon(day.WeatherCode), left, top + 7, iconSize);
+        DrawText(ctx, temperature, temperatureFont, Ink, textLeft, top + 23);
+
+        var precipitation = day.PrecipitationProbability is int value ? $"{value}%" : "—";
+        WeatherIcons.DrawDrop(ctx, textLeft + 1, top + 40, 15);
+        DrawText(ctx, precipitation, _valueFont, Ink, textLeft + 17, top + 48);
+
+        const int conditionCenter = 84;
+        const int lineHeight = 17;
+        var lines = Wrap(DisplayText.Clean(day.Condition, _smallFont), _smallFont, maxWidth, 2);
+        var lineY = top + conditionCenter - ((lines.Count - 1) * lineHeight / 2f);
+        foreach (var line in lines)
+        {
+            DrawText(ctx, line, _smallFont, Ink, center, lineY, HorizontalAlignment.Center);
+            lineY += lineHeight;
+        }
+    }
+
+    private void DrawDateColumn(IImageProcessingContext ctx, DashboardSnapshot snapshot, int x, int top)
+    {
+        const int width = Width - Margin - (Margin + (WeatherColumnWidth * 2));
+        const float inner = width - (Padding * 2);
+        var center = x + (width / 2f);
+
+        var weekday = PolishDateFormatter.FormatWeekday(snapshot.LocalNow);
+        DrawText(ctx, weekday, FitBold(weekday, _weekdayFont.Size, inner), Ink, center, top + 19, HorizontalAlignment.Center);
+        DrawText(ctx, PolishDateFormatter.FormatDayMonthYear(snapshot.LocalNow), _dateFont, Ink, center, top + 44, HorizontalAlignment.Center);
+
+        FillRect(ctx, Rule, x + Padding, top + 61, width - (Padding * 2), 1);
 
         var sunrise = snapshot.Weather.Success ? snapshot.Weather.Sunrise ?? "—" : "—";
         var sunset = snapshot.Weather.Success ? snapshot.Weather.Sunset ?? "—" : "—";
-        DrawText(ctx, $"Wschód {sunrise}", _smallFont, x, 88);
-        DrawText(ctx, $"Zachód {sunset}", _smallFont, x, 110);
+        DrawSunTime(ctx, "Wschód", sunrise, center - (inner / 4f), top);
+        DrawSunTime(ctx, "Zachód", sunset, center + (inner / 4f), top);
+    }
+
+    private void DrawSunTime(IImageProcessingContext ctx, string label, string value, float center, int top)
+    {
+        DrawText(ctx, label, _labelFont, Ink, center, top + 74, HorizontalAlignment.Center);
+        DrawText(ctx, value, _valueFont, Ink, center, top + 92, HorizontalAlignment.Center);
     }
 
     private void DrawBattery(IImageProcessingContext ctx, int? percent)
     {
-        var label = BatteryParser.Format(percent);
-        var labelWidth = MeasureWidth(label, _tinyFont);
-        var iconWidth = 22f;
-        var x = Width - Margin - labelWidth - iconWidth - 6;
-        var y = 8f;
+        const int bodyWidth = 24;
+        const int bodyHeight = 12;
+        const float centerY = Margin + (TitleBarHeight / 2f);
 
-        ctx.Draw(Color.Black, 1.5f, new RectangularPolygon(x, y, iconWidth - 4, 12));
-        ctx.Fill(Color.Black, new RectangleF(x + iconWidth - 4, y + 3, 3, 6));
+        var label = BatteryParser.Format(percent);
+        var right = Width - Margin - Padding;
+        DrawText(ctx, label, _valueFont, Paper, right, centerY, HorizontalAlignment.Right);
+
+        var x = (int)MathF.Round(right - MeasureWidth(label, _valueFont)) - bodyWidth - 10;
+        const int y = Margin + ((TitleBarHeight - bodyHeight) / 2);
+        FillRect(ctx, Paper, x, y, bodyWidth, bodyHeight);
+        FillRect(ctx, Paper, x + bodyWidth, y + 3, 3, bodyHeight - 6);
+        FillRect(ctx, Ink, x + 2, y + 2, bodyWidth - 4, bodyHeight - 4);
         if (percent is int value)
         {
-            var fill = Math.Clamp(value, 0, 100) / 100f * (iconWidth - 8);
-            if (fill > 0)
-            {
-                ctx.Fill(Color.Black, new RectangleF(x + 2, y + 2, fill, 8));
-            }
+            var fill = (int)MathF.Round(Math.Clamp(value, 0, 100) / 100f * (bodyWidth - 6));
+            FillRect(ctx, Paper, x + 3, y + 3, fill, bodyHeight - 6);
         }
-
-        DrawText(ctx, label, _tinyFont, x + iconWidth + 2, y - 2);
     }
 
-    private int DrawCalendar(IImageProcessingContext ctx, CalendarSection calendar, TimeZoneInfo timeZone)
+    private void DrawCalendar(
+        IImageProcessingContext ctx,
+        CalendarSection calendar,
+        IReadOnlyList<CalendarDateGroup> dates,
+        DashboardLayout layout,
+        TimeZoneInfo timeZone,
+        int top,
+        int height)
     {
-        var x = Margin;
-        var width = Width - (Margin * 2);
-        var y = HeaderBottom + 16;
-        var maxY = Height - TasksMinHeight - 8;
-        DrawCentered(ctx, "Kalendarz", _sectionFont, y);
-        y += 28;
+        DrawCard(ctx, top, height);
+        DrawSectionTitle(ctx, "Kalendarz", calendar.Events.Count - layout.VisibleEvents, top);
 
-        if (!calendar.Success)
+        if (dates.Count == 0)
         {
-            DrawWrapped(ctx, calendar.Error ?? "Nie udało się pobrać kalendarza", _smallFont, x, y, width, 3);
-            return y + 48;
-        }
-
-        if (calendar.Events.Count == 0)
-        {
-            DrawText(ctx, "Brak nadchodzących wydarzeń", _smallFont, x, y);
-            return y + 20;
-        }
-
-        foreach (var group in CalendarEventSelector.GroupByDate(calendar.Events, timeZone))
-        {
-            if (y + 36 > maxY)
-            {
-                return y;
-            }
-
-            DrawText(ctx, PolishDateFormatter.FormatCalendarHeader(group.Date), _bodyFont, x, y);
-            y += 20;
-
-            foreach (var item in group.Events)
-            {
-                if (y + 18 > maxY)
-                {
-                    return y;
-                }
-
-                var localStart = TimeZoneInfo.ConvertTime(item.Start, timeZone);
-                var time = item.AllDay ? "cały dzień" : PolishDateFormatter.FormatTime(TimeOnly.FromDateTime(localStart.DateTime));
-                var line = $"{time} - {item.Title}";
-                DrawText(ctx, Truncate(line, _smallFont, width), _smallFont, x, y);
-                y += 18;
-            }
-
-            y += 6;
-        }
-
-        return y;
-    }
-
-    private void DrawTasks(IImageProcessingContext ctx, TodoistSection tasks, int splitY)
-    {
-        var x = Margin;
-        var width = Width - (Margin * 2);
-        var y = splitY + 16;
-        var maxY = Height - Margin;
-        DrawCentered(ctx, "Zadania", _sectionFont, y);
-        y += 28;
-
-        if (!tasks.Success)
-        {
-            DrawWrapped(ctx, tasks.Error ?? "Nie udało się pobrać zadań", _smallFont, x, y, width, 3);
+            DrawSectionMessage(
+                ctx,
+                calendar.Success ? "Brak nadchodzących wydarzeń" : calendar.Error ?? "Nie udało się pobrać kalendarza",
+                !calendar.Success,
+                top,
+                height);
             return;
         }
 
-        if (tasks.Past.Count == 0 && tasks.Today.Count == 0 && tasks.Future.Count == 0)
+        var density = layout.Density;
+        var body = Regular(density.BodySize);
+        var heading = Bold(density.BodySize);
+        const int left = Margin + Padding;
+        const int right = Width - Margin - Padding;
+
+        var visible = dates.SelectMany(date => date.Events).Take(layout.VisibleEvents);
+        var titleLeft = left + MathF.Ceiling(visible.Max(item => MeasureWidth(FormatEventTime(item, timeZone), body))) + 14;
+
+        var y = top + ContentTop;
+        var remaining = layout.VisibleEvents;
+        foreach (var date in dates)
         {
-            DrawText(ctx, "Brak zadań", _smallFont, x, y);
+            if (remaining == 0)
+            {
+                break;
+            }
+
+            if (remaining < layout.VisibleEvents)
+            {
+                y = DrawGroupRule(ctx, y, density);
+            }
+
+            DrawText(ctx, PolishDateFormatter.FormatCalendarHeader(date.Date), heading, Ink, left, y + (density.HeadingHeight / 2f));
+            y += density.HeadingHeight;
+
+            foreach (var item in date.Events.Take(remaining))
+            {
+                var centerY = y + (density.RowHeight / 2f);
+                var title = CleanOr(item.Title, body, "(bez tytułu)");
+                DrawText(ctx, FormatEventTime(item, timeZone), body, Ink, left, centerY);
+                DrawText(ctx, Truncate(title, body, right - titleLeft), body, Ink, titleLeft, centerY);
+                y += density.RowHeight;
+                remaining--;
+            }
+        }
+    }
+
+    private void DrawTasks(
+        IImageProcessingContext ctx,
+        TodoistSection tasks,
+        IReadOnlyList<TaskGroup> groups,
+        DashboardLayout layout,
+        int top,
+        int height)
+    {
+        DrawCard(ctx, top, height);
+        DrawSectionTitle(ctx, "Zadania", 0, top);
+
+        if (groups.Count == 0)
+        {
+            DrawSectionMessage(
+                ctx,
+                tasks.Success ? "Brak zadań" : tasks.Error ?? "Nie udało się pobrać zadań",
+                !tasks.Success,
+                top,
+                height);
             return;
         }
 
-        y = DrawTaskGroup(ctx, "Zaległe", tasks.Past, tasks.PastRemaining, x, y, width, maxY);
-        y = DrawTaskGroup(ctx, "Dziś", tasks.Today, tasks.TodayRemaining, x, y, width, maxY);
-        DrawTaskGroup(ctx, "Przyszłe", tasks.Future, tasks.FutureRemaining, x, y, width, maxY);
-    }
+        var density = layout.Density;
+        var heading = Bold(density.BodySize);
+        var note = Regular(density.BodySize - 2);
+        const int left = Margin + Padding;
+        const int right = Width - Margin - Padding;
 
-    private int DrawTaskGroup(
-        IImageProcessingContext ctx,
-        string title,
-        IReadOnlyList<TodoistTaskItem> tasks,
-        int remaining,
-        float x,
-        int y,
-        float width,
-        int maxY)
-    {
-        if (y + 22 > maxY)
+        var y = top + ContentTop;
+        for (var i = 0; i < groups.Count; i++)
         {
-            return y;
-        }
-
-        DrawText(ctx, title, _bodyFont, x, y);
-        y += 20;
-
-        if (tasks.Count == 0)
-        {
-            return y + 8;
-        }
-
-        foreach (var task in tasks)
-        {
-            if (y + 18 > maxY)
+            if (i > 0)
             {
-                return y;
+                y = DrawGroupRule(ctx, y, density);
             }
 
-            var line = string.IsNullOrWhiteSpace(task.ProjectName)
-                ? $"- {task.Content}"
-                : $"- {task.Content}  ({task.ProjectName})";
-            DrawText(ctx, Truncate(line, _smallFont, width), _smallFont, x, y);
-            y += 18;
-        }
+            var group = groups[i];
+            var hidden = group.Remaining + group.Items.Count - layout.VisibleTasks[i];
+            var centerY = y + (density.HeadingHeight / 2f);
+            DrawText(ctx, group.Title, heading, Ink, left, centerY);
+            if (group.Items.Count == 0 && hidden == 0)
+            {
+                DrawText(ctx, "brak", note, SecondaryInk, right, centerY, HorizontalAlignment.Right);
+            }
+            else if (hidden > 0)
+            {
+                DrawText(ctx, $"i jeszcze {hidden}", note, SecondaryInk, right, centerY, HorizontalAlignment.Right);
+            }
 
-        if (remaining > 0 && y + 16 <= maxY)
-        {
-            DrawText(ctx, $"i jeszcze {remaining}", _tinyFont, x, y);
-            y += 16;
+            y += density.HeadingHeight;
+            foreach (var task in group.Items.Take(layout.VisibleTasks[i]))
+            {
+                DrawTask(ctx, task, density, note, left, right, y);
+                y += density.RowHeight;
+            }
         }
-
-        return y + 8;
     }
 
-    private void DrawWrapped(
+    private void DrawTask(
+        IImageProcessingContext ctx,
+        TodoistTaskItem task,
+        Density density,
+        Font projectFont,
+        int left,
+        int right,
+        int y)
+    {
+        const int box = 10;
+        const int gap = 16;
+        var body = Regular(density.BodySize);
+        var centerY = y + (density.RowHeight / 2f);
+
+        var boxTop = y + ((density.RowHeight - box) / 2) + 1;
+        FillRect(ctx, Ink, left, boxTop, box, box);
+        FillRect(ctx, Paper, left + 1, boxTop + 1, box - 2, box - 2);
+
+        var textLeft = left + box + 9;
+        var textRight = (float)right;
+        var content = CleanOr(task.Content, body, "(bez nazwy)");
+        var project = DisplayText.Clean(task.ProjectName, projectFont);
+        if (project.Length > 0)
+        {
+            // The project name takes what the task leaves over, but never less than a readable minimum.
+            var available = textRight - textLeft;
+            var projectWidth = Math.Max(available * 0.22f, available - gap - MathF.Ceiling(MeasureWidth(content, body)));
+            project = Truncate(project, projectFont, projectWidth);
+            DrawText(ctx, project, projectFont, SecondaryInk, right, centerY, HorizontalAlignment.Right);
+            textRight -= MeasureWidth(project, projectFont) + gap;
+        }
+
+        DrawText(ctx, Truncate(content, body, textRight - textLeft), body, Ink, textLeft, centerY);
+    }
+
+    private static IReadOnlyList<TaskGroup> TaskGroups(TodoistSection tasks)
+    {
+        if (!tasks.Success || tasks.Past.Count + tasks.Today.Count + tasks.Future.Count == 0)
+        {
+            return [];
+        }
+
+        return
+        [
+            new TaskGroup("Zaległe", tasks.Past, tasks.PastRemaining),
+            new TaskGroup("Dziś", tasks.Today, tasks.TodayRemaining),
+            new TaskGroup("Przyszłe", tasks.Future, tasks.FutureRemaining)
+        ];
+    }
+
+    private static void DrawCard(IImageProcessingContext ctx, int top, int height)
+    {
+        FillRect(ctx, Ink, Margin, top, CardWidth, height);
+        FillRect(
+            ctx,
+            Paper,
+            Margin + Border,
+            top + TitleBarHeight,
+            CardWidth - (Border * 2),
+            height - TitleBarHeight - Border);
+    }
+
+    private static void DrawBarDivider(IImageProcessingContext ctx, int x)
+        => FillRect(ctx, Paper, x, Margin + 6, 1, TitleBarHeight - 12);
+
+    private void DrawBarTitle(IImageProcessingContext ctx, string title, float center)
+        => DrawText(ctx, title, _titleFont, Paper, center, Margin + (TitleBarHeight / 2f), HorizontalAlignment.Center);
+
+    private void DrawSectionTitle(IImageProcessingContext ctx, string title, int hidden, int top)
+    {
+        var centerY = top + (TitleBarHeight / 2f);
+        DrawText(ctx, title, _titleFont, Paper, Width / 2f, centerY, HorizontalAlignment.Center);
+        if (hidden > 0)
+        {
+            DrawText(ctx, $"i jeszcze {hidden}", _smallFont, Paper, Width - Margin - Padding, centerY, HorizontalAlignment.Right);
+        }
+    }
+
+    private void DrawSectionMessage(IImageProcessingContext ctx, string text, bool isError, int top, int height)
+        => DrawMessage(ctx, text, isError, Regular(MessageSize), Margin, top + TitleBarHeight, CardWidth, height - TitleBarHeight);
+
+    private static void DrawMessage(
+        IImageProcessingContext ctx,
+        string text,
+        bool isError,
+        Font font,
+        int x,
+        int top,
+        int width,
+        int height)
+    {
+        const float iconSize = 34f;
+        const float iconGap = 8f;
+        var iconSpace = isError ? iconSize + iconGap : 0f;
+        var lineHeight = MathF.Round(font.Size * 1.3f);
+        var lines = Wrap(DisplayText.Clean(text, font), font, width - (Padding * 2) - iconSpace, 2);
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        var textWidth = lines.Max(line => MeasureWidth(line, font));
+        var left = x + ((width - iconSpace - textWidth) / 2f);
+        var centerY = top + (height / 2f);
+        if (isError)
+        {
+            WeatherIcons.Draw(ctx, WeatherIconKind.Fallback, left, centerY - (iconSize / 2f), iconSize);
+        }
+
+        var y = centerY - ((lines.Count - 1) * lineHeight / 2f);
+        foreach (var line in lines)
+        {
+            DrawText(ctx, line, font, Ink, left + iconSpace, y);
+            y += lineHeight;
+        }
+    }
+
+    private static int DrawGroupRule(IImageProcessingContext ctx, int y, Density density)
+    {
+        FillRect(ctx, Rule, Margin + Padding, y + (density.GroupGap / 2), CardWidth - (Padding * 2), 1);
+        return y + density.GroupGap;
+    }
+
+    private static List<string> Wrap(string text, Font font, float width, int maxLines)
+    {
+        var lines = new List<string>();
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = lines.Count == 0 ? word : $"{lines[^1]} {word}";
+            if (lines.Count > 0 && (lines.Count == maxLines || MeasureWidth(candidate, font) <= width))
+            {
+                lines[^1] = candidate;
+            }
+            else
+            {
+                lines.Add(word);
+            }
+        }
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            lines[i] = Truncate(lines[i], font, width);
+        }
+
+        return lines;
+    }
+
+    private static void FillRect(IImageProcessingContext ctx, Color color, int x, int y, int width, int height)
+    {
+        if (width > 0 && height > 0)
+        {
+            ctx.Fill(color, new RectangleF(x, y, width, height));
+        }
+    }
+
+    private static void DrawText(
         IImageProcessingContext ctx,
         string text,
         Font font,
+        Color color,
         float x,
-        int y,
-        float width,
-        int maxLines)
-    {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var line = "";
-        var lines = 0;
-        foreach (var word in words)
-        {
-            var candidate = string.IsNullOrEmpty(line) ? word : $"{line} {word}";
-            if (MeasureWidth(candidate, font) <= width)
+        float centerY,
+        HorizontalAlignment alignment = HorizontalAlignment.Left)
+        => ctx.DrawText(
+            new RichTextOptions(font)
             {
-                line = candidate;
-                continue;
-            }
-
-            if (!string.IsNullOrEmpty(line))
-            {
-                DrawText(ctx, line, font, x, y);
-                y += 16;
-                lines++;
-                if (lines >= maxLines)
-                {
-                    return;
-                }
-            }
-
-            line = word;
-        }
-
-        if (!string.IsNullOrEmpty(line) && lines < maxLines)
-        {
-            DrawText(ctx, Truncate(line, font, width), font, x, y);
-        }
-    }
-
-    private void DrawWrappedCentered(
-        IImageProcessingContext ctx,
-        string text,
-        Font font,
-        float x,
-        int y,
-        float width,
-        int maxLines)
-    {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var line = "";
-        var lines = 0;
-        foreach (var word in words)
-        {
-            var candidate = string.IsNullOrEmpty(line) ? word : $"{line} {word}";
-            if (MeasureWidth(candidate, font) <= width)
-            {
-                line = candidate;
-                continue;
-            }
-
-            if (!string.IsNullOrEmpty(line))
-            {
-                DrawCenteredIn(ctx, line, font, x, width, y);
-                y += 16;
-                lines++;
-                if (lines >= maxLines)
-                {
-                    return;
-                }
-            }
-
-            line = word;
-        }
-
-        if (!string.IsNullOrEmpty(line) && lines < maxLines)
-        {
-            DrawCenteredIn(ctx, Truncate(line, font, width), font, x, width, y);
-        }
-    }
-
-    private void DrawCentered(IImageProcessingContext ctx, string text, Font font, float y)
-        => DrawCenteredIn(ctx, text, font, 0, Width, y);
-
-    private void DrawCenteredIn(IImageProcessingContext ctx, string text, Font font, float x, float width, float y)
-    {
-        var textWidth = MeasureWidth(text, font);
-        DrawText(ctx, text, font, x + Math.Max(0, (width - textWidth) / 2f), y);
-    }
-
-    private static void DrawText(IImageProcessingContext ctx, string text, Font font, float x, float y)
-        => ctx.DrawText(text, font, Color.Black, new PointF(x, y));
+                Origin = new PointF(x, centerY),
+                HorizontalAlignment = alignment,
+                VerticalAlignment = VerticalAlignment.Center
+            },
+            text,
+            color);
 
     private static float MeasureWidth(string text, Font font)
-        => TextMeasurer.MeasureSize(text, new TextOptions(font)).Width;
+        => TextMeasurer.MeasureAdvance(text, new TextOptions(font)).Width;
 
     private static string Truncate(string text, Font font, float maxWidth)
     {
@@ -358,14 +514,30 @@ internal sealed class DashboardRenderer
         }
 
         const string ellipsis = "…";
-        var trimmed = text;
-        while (trimmed.Length > 1 && MeasureWidth(trimmed + ellipsis, font) > maxWidth)
+        var length = text.Length;
+        while (length > 1 && MeasureWidth(text[..length].TrimEnd() + ellipsis, font) > maxWidth)
         {
-            trimmed = trimmed[..^1];
+            length--;
         }
 
-        return trimmed + ellipsis;
+        if (char.IsHighSurrogate(text[length - 1]))
+        {
+            length--;
+        }
+
+        return text[..length].TrimEnd() + ellipsis;
     }
+
+    private static string CleanOr(string text, Font font, string fallback)
+    {
+        var cleaned = DisplayText.Clean(text, font);
+        return cleaned.Length > 0 ? cleaned : fallback;
+    }
+
+    private static string FormatEventTime(CalendarEventItem item, TimeZoneInfo timeZone)
+        => item.AllDay
+            ? "cały dzień"
+            : PolishDateFormatter.FormatTime(TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(item.Start, timeZone).DateTime));
 
     private static string FormatHighLow(double? high, double? low)
         => $"{FormatTemp(high)} / {FormatTemp(low)}";
@@ -377,8 +549,19 @@ internal sealed class DashboardRenderer
             return "—";
         }
 
-        var rounded = Math.Round(temp, MidpointRounding.AwayFromZero);
+        // Adding zero turns -0 into 0, which would otherwise print as "-0".
+        var rounded = Math.Round(temp, MidpointRounding.AwayFromZero) + 0.0;
         return $"{rounded.ToString("0", CultureInfo.InvariantCulture)}°";
+    }
+
+    private Font Regular(float size) => _family.CreateFont(size, FontStyle.Regular);
+
+    private Font Bold(float size) => _family.CreateFont(size, FontStyle.Bold);
+
+    private Font FitBold(string text, float size, float maxWidth)
+    {
+        var width = MeasureWidth(text, Bold(size));
+        return Bold(width <= maxWidth ? size : MathF.Floor(size * maxWidth / width * 2f) / 2f);
     }
 
     private static FontFamily LoadFamily(FontCollection collection, string resourceName)
@@ -388,4 +571,6 @@ internal sealed class DashboardRenderer
             ?? throw new InvalidOperationException($"Brak osadzonej czcionki {resourceName}.");
         return collection.Add(stream);
     }
+
+    private sealed record TaskGroup(string Title, IReadOnlyList<TodoistTaskItem> Items, int Remaining);
 }
