@@ -49,56 +49,54 @@ public class DashboardRendererTests
         Assert.False(info.HasTransparencyChunk);
     }
 
-    [Fact]
-    public void Render_DrawsHeaderCalendarAndTasksAsStackedCards()
-    {
-        using var image = Render(CreateFilledSnapshot());
-
-        var bars = FindTitleBars(image);
-
-        Assert.Equal(3, bars.Count);
-        Assert.Equal(DashboardRenderer.Margin, bars[0]);
-        Assert.InRange(DashboardRenderer.HeaderHeight, 130, 150);
-        Assert.Equal(DashboardRenderer.Margin + DashboardRenderer.HeaderHeight + DashboardRenderer.CardGap, bars[1]);
-        Assert.True(bars[2] > bars[1] + DashboardRenderer.TitleBarHeight);
-    }
-
     [Theory]
     [InlineData("filled")]
     [InlineData("crowded")]
     [InlineData("failed")]
     [InlineData("empty")]
-    public void Render_KeepsAllInkInsideCards(string scenario)
+    public void Render_StacksFullWidthSectionsWithoutBorders(string scenario)
     {
         using var image = Render(CreateSnapshot(scenario));
-        var bars = FindTitleBars(image);
-        Assert.Equal(3, bars.Count);
 
-        const int left = DashboardRenderer.Margin;
-        const int right = DashboardRenderer.Width - DashboardRenderer.Margin;
-        const int bottom = DashboardRenderer.Height - DashboardRenderer.Margin;
+        var bars = FindTitleBars(image);
+
+        Assert.Equal(3, bars.Count);
+        Assert.Equal(0, bars[0]);
+        Assert.InRange(DashboardRenderer.HeaderHeight, 130, 150);
+        Assert.Equal(DashboardRenderer.HeaderHeight, bars[1]);
+
+        // Text may bleed a pixel or two past the inset through antialiasing.
+        const int clearEdge = DashboardRenderer.Inset - 2;
+        const int clearBottom = 4;
+        int[] sectionEnds = [bars[1], bars[2], DashboardRenderer.Height];
         for (var y = 0; y < DashboardRenderer.Height; y++)
         {
-            var insideCard = y >= bars[0] && y < bottom
-                && !(y >= bars[1] - DashboardRenderer.CardGap && y < bars[1])
-                && !(y >= bars[2] - DashboardRenderer.CardGap && y < bars[2]);
+            var inBar = bars.Any(bar => y >= bar && y < bar + DashboardRenderer.TitleBarHeight);
+            var atSectionEnd = sectionEnds.Any(end => y >= end - clearBottom && y < end);
             for (var x = 0; x < DashboardRenderer.Width; x++)
             {
-                var isBorder = insideCard && (x is left or left + 1 or right - 2 or right - 1);
-                var isPadding = insideCard && !IsInBar(bars, y) && !IsCardBottom(bars, bottom, y)
-                    && (x is > left + 1 and < left + 8 or > right - 9 and < right - 2);
-                if (isBorder)
+                if (atSectionEnd || x < clearEdge || x >= DashboardRenderer.Width - clearEdge)
                 {
-                    Assert.True(image[x, y].PackedValue == 0, $"broken card border at {x},{y}");
-                }
-                else if (!insideCard || x < left || x >= right || isPadding)
-                {
-                    Assert.True(image[x, y].PackedValue == 255, $"ink outside the card content at {x},{y}");
+                    Assert.True(image[x, y].PackedValue == (inBar ? 0 : 255), $"unexpected pixel at {x},{y}");
                 }
             }
         }
     }
 
+    [Fact]
+    public void Render_SeparatesHeaderColumnsOnlyInTitleBar()
+    {
+        using var image = Render(CreateFilledSnapshot());
+
+        foreach (var x in new[] { DashboardRenderer.HeaderColumnWidth, DashboardRenderer.HeaderColumnWidth * 2 })
+        {
+            Assert.Equal(255, image[x, DashboardRenderer.TitleBarHeight / 2].PackedValue);
+            for (var y = DashboardRenderer.TitleBarHeight; y < DashboardRenderer.HeaderHeight; y++)
+            {
+                Assert.True(image[x, y].PackedValue == 255, $"column line in the header body at {x},{y}");
+            }
+        }
+    }
     [Fact]
     public void Render_KeepsRoomForTasksWhenCalendarIsFull()
     {
@@ -106,7 +104,7 @@ public class DashboardRendererTests
 
         var tasksTop = FindTitleBars(image)[2];
 
-        Assert.True(DashboardRenderer.Height - tasksTop >= 268, $"tasks card starts too low: {tasksTop}");
+        Assert.True(DashboardRenderer.Height - tasksTop >= 268, $"tasks section starts too low: {tasksTop}");
     }
 
     [Theory]
@@ -116,17 +114,15 @@ public class DashboardRendererTests
     public void Render_CentersConditionUnderColumnTitle(int weatherCode)
     {
         using var image = Render(CreateFilledSnapshot(weatherCode));
-        const int columnLeft = DashboardRenderer.Margin;
-        const int columnWidth = 188;
-        const int conditionTop = DashboardRenderer.Margin + DashboardRenderer.TitleBarHeight + 64;
-        const int conditionBottom = DashboardRenderer.Margin + DashboardRenderer.HeaderHeight - 3;
+        const int columnWidth = DashboardRenderer.HeaderColumnWidth;
+        const int conditionTop = DashboardRenderer.TitleBarHeight + 64;
 
-        var inkColumns = Enumerable.Range(columnLeft + 3, columnWidth - 6)
-            .Where(x => Enumerable.Range(conditionTop, conditionBottom - conditionTop).Any(y => image[x, y].PackedValue < 128))
+        var inkColumns = Enumerable.Range(0, columnWidth)
+            .Where(x => Enumerable.Range(conditionTop, DashboardRenderer.HeaderHeight - conditionTop).Any(y => image[x, y].PackedValue < 128))
             .ToArray();
 
         var inkCenter = (inkColumns[0] + inkColumns[^1]) / 2f;
-        Assert.InRange(inkCenter, columnLeft + (columnWidth / 2f) - 2, columnLeft + (columnWidth / 2f) + 2);
+        Assert.InRange(inkCenter, (columnWidth / 2f) - 2, (columnWidth / 2f) + 2);
     }
 
     [Fact]
@@ -182,11 +178,11 @@ public class DashboardRendererTests
 
     private static List<int> FindTitleBars(Image<L8> image)
     {
-        // A title bar starts with solid black rows directly below a white gap.
+        // A title bar starts with solid black rows at the top of the image or directly below white.
         var bars = new List<int>();
-        for (var y = 1; y < image.Height - 4; y++)
+        for (var y = 0; y < image.Height - 4; y++)
         {
-            if (Enumerable.Range(y, 4).All(row => IsSolidRow(image, row)) && image[image.Width / 2, y - 1].PackedValue == 255)
+            if (Enumerable.Range(y, 4).All(row => IsSolidRow(image, row)) && (y == 0 || image[image.Width / 2, y - 1].PackedValue == 255))
             {
                 bars.Add(y);
             }
@@ -197,7 +193,7 @@ public class DashboardRendererTests
 
     private static bool IsSolidRow(Image<L8> image, int y)
     {
-        for (var x = DashboardRenderer.Margin; x < image.Width - DashboardRenderer.Margin; x++)
+        for (var x = 0; x < image.Width; x++)
         {
             if (image[x, y].PackedValue != 0)
             {
@@ -207,13 +203,6 @@ public class DashboardRendererTests
 
         return true;
     }
-
-    private static bool IsInBar(List<int> bars, int y)
-        => bars.Any(bar => y >= bar && y < bar + DashboardRenderer.TitleBarHeight);
-
-    private static bool IsCardBottom(List<int> bars, int bottom, int y)
-        => new[] { bars[1] - DashboardRenderer.CardGap, bars[2] - DashboardRenderer.CardGap, bottom }
-            .Any(end => y >= end - 2 && y < end);
 
     internal static DashboardSnapshot CreateSnapshot(string scenario) => scenario switch
     {

@@ -4,7 +4,7 @@ namespace KindleDashboard.Tests;
 
 public class DashboardLayoutTests
 {
-    private const int Available = 530;
+    private const int Available = 578;
 
     [Fact]
     public void Plan_UsesLargestTextWhenEverythingFits()
@@ -38,7 +38,7 @@ public class DashboardLayoutTests
     }
 
     [Fact]
-    public void Plan_MessageCardsLeaveTheRestToTasks()
+    public void Plan_MessageSectionsLeaveTheRestToTasks()
     {
         var layout = DashboardLayout.Plan(Available, [], [6, 6, 6]);
 

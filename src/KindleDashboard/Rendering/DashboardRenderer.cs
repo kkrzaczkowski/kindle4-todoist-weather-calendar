@@ -16,19 +16,14 @@ internal sealed class DashboardRenderer
 {
     public const int Width = 600;
     public const int Height = 800;
-    internal const int Margin = 12;
-    internal const int CardGap = 8;
     internal const int HeaderHeight = 138;
     internal const int TitleBarHeight = 28;
+    internal const int HeaderColumnWidth = Width / 3;
+    internal const int Inset = 12;
 
-    private const int Border = 2;
-    private const int Padding = 14;
     private const int ContentTop = TitleBarHeight + 6;
     private const int ContentBottom = 8;
-    private const int CardWidth = Width - (Margin * 2);
-    private const int WeatherColumnWidth = 188;
     private const float MessageSize = 17f;
-    private const int CardsTop = Margin + HeaderHeight + CardGap;
 
     private static readonly Color Ink = Color.Black;
     private static readonly Color Paper = Color.White;
@@ -82,41 +77,39 @@ internal sealed class DashboardRenderer
         var tasks = TaskGroups(snapshot.Tasks);
 
         const int chrome = ContentTop + ContentBottom;
-        const int available = Height - Margin - CardsTop - CardGap - (chrome * 2);
+        const int available = Height - HeaderHeight - (chrome * 2);
         var layout = DashboardLayout.Plan(
             available,
             dates.Select(date => date.Events.Count).ToArray(),
             tasks.Select(group => group.Items.Count).ToArray());
 
         var calendarHeight = layout.CalendarContentHeight + chrome;
-        DrawCalendar(ctx, snapshot.Calendar, dates, layout, timeZone, CardsTop, calendarHeight);
+        DrawCalendar(ctx, snapshot.Calendar, dates, layout, timeZone, HeaderHeight, calendarHeight);
 
-        var tasksTop = CardsTop + calendarHeight + CardGap;
-        DrawTasks(ctx, snapshot.Tasks, tasks, layout, tasksTop, Height - Margin - tasksTop);
+        var tasksTop = HeaderHeight + calendarHeight;
+        DrawTasks(ctx, snapshot.Tasks, tasks, layout, tasksTop, Height - tasksTop);
     }
 
     private void DrawHeader(IImageProcessingContext ctx, DashboardSnapshot snapshot)
     {
-        const int today = Margin;
-        const int tomorrow = today + WeatherColumnWidth;
-        const int date = tomorrow + WeatherColumnWidth;
-        const int bodyTop = Margin + TitleBarHeight;
+        const int today = 0;
+        const int tomorrow = HeaderColumnWidth;
+        const int date = HeaderColumnWidth * 2;
+        const int bodyTop = TitleBarHeight;
         const int bodyHeight = HeaderHeight - TitleBarHeight;
 
-        DrawCard(ctx, Margin, HeaderHeight);
-        FillRect(ctx, Ink, date, bodyTop, 1, bodyHeight);
+        DrawTitleBar(ctx, 0);
         DrawBarDivider(ctx, date);
 
         if (snapshot.Weather.Success)
         {
-            FillRect(ctx, Ink, tomorrow, bodyTop, 1, bodyHeight);
             DrawBarDivider(ctx, tomorrow);
             DrawWeatherColumn(ctx, "Dziś", snapshot.Weather.Today, today, bodyTop);
             DrawWeatherColumn(ctx, "Jutro", snapshot.Weather.Tomorrow, tomorrow, bodyTop);
         }
         else
         {
-            DrawBarTitle(ctx, "Pogoda", today + WeatherColumnWidth);
+            DrawBarTitle(ctx, "Pogoda", today + HeaderColumnWidth);
             DrawMessage(
                 ctx,
                 snapshot.Weather.Error ?? "Nie udało się pobrać pogody",
@@ -124,7 +117,7 @@ internal sealed class DashboardRenderer
                 Regular(MessageSize),
                 today,
                 bodyTop,
-                WeatherColumnWidth * 2,
+                HeaderColumnWidth * 2,
                 bodyHeight);
         }
 
@@ -136,8 +129,8 @@ internal sealed class DashboardRenderer
     {
         const float iconSize = 54f;
         const float iconGap = 10f;
-        const float maxWidth = WeatherColumnWidth - 16;
-        var center = x + (WeatherColumnWidth / 2f);
+        const float maxWidth = HeaderColumnWidth - (Inset * 2);
+        var center = x + (HeaderColumnWidth / 2f);
 
         DrawBarTitle(ctx, title, center);
 
@@ -167,15 +160,14 @@ internal sealed class DashboardRenderer
 
     private void DrawDateColumn(IImageProcessingContext ctx, DashboardSnapshot snapshot, int x, int top)
     {
-        const int width = Width - Margin - (Margin + (WeatherColumnWidth * 2));
-        const float inner = width - (Padding * 2);
-        var center = x + (width / 2f);
+        const int inner = HeaderColumnWidth - (Inset * 2);
+        var center = x + (HeaderColumnWidth / 2f);
 
         var weekday = PolishDateFormatter.FormatWeekday(snapshot.LocalNow);
         DrawText(ctx, weekday, FitBold(weekday, _weekdayFont.Size, inner), Ink, center, top + 19, HorizontalAlignment.Center);
         DrawText(ctx, PolishDateFormatter.FormatDayMonthYear(snapshot.LocalNow), _dateFont, Ink, center, top + 44, HorizontalAlignment.Center);
 
-        FillRect(ctx, Rule, x + Padding, top + 61, width - (Padding * 2), 1);
+        FillRect(ctx, Rule, x + Inset, top + 61, inner, 1);
 
         var sunrise = snapshot.Weather.Success ? snapshot.Weather.Sunrise ?? "—" : "—";
         var sunset = snapshot.Weather.Success ? snapshot.Weather.Sunset ?? "—" : "—";
@@ -193,14 +185,14 @@ internal sealed class DashboardRenderer
     {
         const int bodyWidth = 24;
         const int bodyHeight = 12;
-        const float centerY = Margin + (TitleBarHeight / 2f);
+        const float centerY = TitleBarHeight / 2f;
 
         var label = BatteryParser.Format(percent);
-        var right = Width - Margin - Padding;
+        var right = Width - Inset;
         DrawText(ctx, label, _valueFont, Paper, right, centerY, HorizontalAlignment.Right);
 
         var x = (int)MathF.Round(right - MeasureWidth(label, _valueFont)) - bodyWidth - 10;
-        const int y = Margin + ((TitleBarHeight - bodyHeight) / 2);
+        const int y = (TitleBarHeight - bodyHeight) / 2;
         FillRect(ctx, Paper, x, y, bodyWidth, bodyHeight);
         FillRect(ctx, Paper, x + bodyWidth, y + 3, 3, bodyHeight - 6);
         FillRect(ctx, Ink, x + 2, y + 2, bodyWidth - 4, bodyHeight - 4);
@@ -220,7 +212,7 @@ internal sealed class DashboardRenderer
         int top,
         int height)
     {
-        DrawCard(ctx, top, height);
+        DrawTitleBar(ctx, top);
         DrawSectionTitle(ctx, "Kalendarz", calendar.Events.Count - layout.VisibleEvents, top);
 
         if (dates.Count == 0)
@@ -237,8 +229,8 @@ internal sealed class DashboardRenderer
         var density = layout.Density;
         var body = Regular(density.BodySize);
         var heading = Bold(density.BodySize);
-        const int left = Margin + Padding;
-        const int right = Width - Margin - Padding;
+        const int left = Inset;
+        const int right = Width - Inset;
 
         var visible = dates.SelectMany(date => date.Events).Take(layout.VisibleEvents);
         var titleLeft = left + MathF.Ceiling(visible.Max(item => MeasureWidth(FormatEventTime(item, timeZone), body))) + 14;
@@ -280,7 +272,7 @@ internal sealed class DashboardRenderer
         int top,
         int height)
     {
-        DrawCard(ctx, top, height);
+        DrawTitleBar(ctx, top);
         DrawSectionTitle(ctx, "Zadania", 0, top);
 
         if (groups.Count == 0)
@@ -297,8 +289,8 @@ internal sealed class DashboardRenderer
         var density = layout.Density;
         var heading = Bold(density.BodySize);
         var note = Regular(density.BodySize - 2);
-        const int left = Margin + Padding;
-        const int right = Width - Margin - Padding;
+        const int left = Inset;
+        const int right = Width - Inset;
 
         var y = top + ContentTop;
         for (var i = 0; i < groups.Count; i++)
@@ -380,23 +372,14 @@ internal sealed class DashboardRenderer
         ];
     }
 
-    private static void DrawCard(IImageProcessingContext ctx, int top, int height)
-    {
-        FillRect(ctx, Ink, Margin, top, CardWidth, height);
-        FillRect(
-            ctx,
-            Paper,
-            Margin + Border,
-            top + TitleBarHeight,
-            CardWidth - (Border * 2),
-            height - TitleBarHeight - Border);
-    }
+    private static void DrawTitleBar(IImageProcessingContext ctx, int top)
+        => FillRect(ctx, Ink, 0, top, Width, TitleBarHeight);
 
     private static void DrawBarDivider(IImageProcessingContext ctx, int x)
-        => FillRect(ctx, Paper, x, Margin + 6, 1, TitleBarHeight - 12);
+        => FillRect(ctx, Paper, x, 6, 1, TitleBarHeight - 12);
 
     private void DrawBarTitle(IImageProcessingContext ctx, string title, float center)
-        => DrawText(ctx, title, _titleFont, Paper, center, Margin + (TitleBarHeight / 2f), HorizontalAlignment.Center);
+        => DrawText(ctx, title, _titleFont, Paper, center, TitleBarHeight / 2f, HorizontalAlignment.Center);
 
     private void DrawSectionTitle(IImageProcessingContext ctx, string title, int hidden, int top)
     {
@@ -404,12 +387,12 @@ internal sealed class DashboardRenderer
         DrawText(ctx, title, _titleFont, Paper, Width / 2f, centerY, HorizontalAlignment.Center);
         if (hidden > 0)
         {
-            DrawText(ctx, $"i jeszcze {hidden}", _smallFont, Paper, Width - Margin - Padding, centerY, HorizontalAlignment.Right);
+            DrawText(ctx, $"i jeszcze {hidden}", _smallFont, Paper, Width - Inset, centerY, HorizontalAlignment.Right);
         }
     }
 
     private void DrawSectionMessage(IImageProcessingContext ctx, string text, bool isError, int top, int height)
-        => DrawMessage(ctx, text, isError, Regular(MessageSize), Margin, top + TitleBarHeight, CardWidth, height - TitleBarHeight);
+        => DrawMessage(ctx, text, isError, Regular(MessageSize), 0, top + TitleBarHeight, Width, height - TitleBarHeight);
 
     private static void DrawMessage(
         IImageProcessingContext ctx,
@@ -425,7 +408,7 @@ internal sealed class DashboardRenderer
         const float iconGap = 8f;
         var iconSpace = isError ? iconSize + iconGap : 0f;
         var lineHeight = MathF.Round(font.Size * 1.3f);
-        var lines = Wrap(DisplayText.Clean(text, font), font, width - (Padding * 2) - iconSpace, 2);
+        var lines = Wrap(DisplayText.Clean(text, font), font, width - (Inset * 2) - iconSpace, 2);
         if (lines.Count == 0)
         {
             return;
@@ -449,7 +432,7 @@ internal sealed class DashboardRenderer
 
     private static int DrawGroupRule(IImageProcessingContext ctx, int y, Density density)
     {
-        FillRect(ctx, Rule, Margin + Padding, y + (density.GroupGap / 2), CardWidth - (Padding * 2), 1);
+        FillRect(ctx, Rule, Inset, y + (density.GroupGap / 2), Width - (Inset * 2), 1);
         return y + density.GroupGap;
     }
 

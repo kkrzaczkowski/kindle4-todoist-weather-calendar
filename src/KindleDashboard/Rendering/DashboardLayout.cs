@@ -19,7 +19,7 @@ internal sealed record Density(float BodySize, int RowHeight, int HeadingHeight,
 }
 
 /// <summary>
-/// Splits the space below the header between the calendar and task cards. It picks the largest
+/// Splits the space below the header between the calendar and task sections. It picks the largest
 /// text size at which everything fits; when even the smallest does not fit, it hides items.
 /// </summary>
 internal sealed record DashboardLayout(
@@ -30,10 +30,10 @@ internal sealed record DashboardLayout(
     IReadOnlyList<int> VisibleTasks)
 {
     public const int MessageHeight = 52;
-    public const int TasksMinContentHeight = 252;
+    public const int TasksMinContentHeight = 292;
 
-    /// <param name="eventsPerDate">Event count per date; empty when the card shows a message.</param>
-    /// <param name="tasksPerGroup">Task count per group; empty when the card shows a message.</param>
+    /// <param name="eventsPerDate">Event count per date; empty when the section shows a message.</param>
+    /// <param name="tasksPerGroup">Task count per group; empty when the section shows a message.</param>
     public static DashboardLayout Plan(
         int availableContentHeight,
         IReadOnlyList<int> eventsPerDate,
